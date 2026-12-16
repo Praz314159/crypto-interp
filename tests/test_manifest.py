@@ -7,7 +7,7 @@ from crypto_interp.training import ExperimentConfig, train
 def _train(path, **kw):
     cfg = dict(
         task="mul",
-        p=7,
+        modulus=7,
         d_model=8,
         d_mlp=16,
         num_heads=2,
@@ -23,7 +23,7 @@ def _train(path, **kw):
 def test_training_writes_a_version_2_manifest(tmp_path):
     m = read_manifest(_train(tmp_path / "run", seed=1))
     assert m["manifest_version"] == 2
-    assert m["task"] == {"task": "mul", "p": 7, "frac_train": 0.3, "seed": 1}
+    assert m["task"] == {"task": "mul", "modulus": 7, "frac_train": 0.3, "seed": 1}
     assert m["model_config"]["d_vocab"] == 8
     assert {"device", "hostname", "started_at"} <= set(m["provenance"])
 

@@ -101,7 +101,7 @@ def train_main(args) -> None:
     cfg = with_overrides(load_experiment_config(args.root, args.experiment), overrides)
     callbacks = []
     if cfg.metrics_every > 0:
-        task = TaskSpec(cfg.task, cfg.p, cfg.frac_train, cfg.seed)
+        task = TaskSpec(cfg.task, cfg.modulus, cfg.frac_train, cfg.seed)
         callbacks.append(EmbeddingEnergyCallback.for_task(task, every=cfg.metrics_every))
 
     if args.resume:

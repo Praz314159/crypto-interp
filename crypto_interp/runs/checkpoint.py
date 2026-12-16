@@ -4,7 +4,7 @@ A checkpoint file holds everything needed to rebuild its model and dataset:
 
     schema_version   2
     epoch            last completed epoch
-    task             TaskSpec fields (task, p, frac_train, seed)
+    task             TaskSpec fields (task, modulus, frac_train, seed)
     model_config     every TransformerConfig field, including d_vocab
     train_config     the ExperimentConfig the run was trained with
     model_state, optimizer_state, scheduler_state
@@ -88,6 +88,17 @@ def load_checkpoint(
     return from_dict(raw, v1_defaults=v1_defaults)
 
 
+def modern_config(config: dict) -> dict:
+    """A stored task or training config with keys renamed since it was written.
+
+    Runs written before the rename call the modulus ``p``; it is ``modulus`` now.
+    Stored files are not rewritten: configs are renamed as they are read.
+    """
+    if "p" in config and "modulus" not in config:
+        return {("modulus" if k == "p" else k): v for k, v in config.items()}
+    return config
+
+
 def from_dict(raw: dict, v1_defaults: dict | None = None) -> Checkpoint:
     version = raw.get("schema_version", 1)
     if version == 2:
@@ -95,7 +106,7 @@ def from_dict(raw: dict, v1_defaults: dict | None = None) -> Checkpoint:
             epoch=raw["epoch"],
             task=TaskSpec.from_dict(raw["task"]),
             model_config=TransformerConfig.from_dict(raw["model_config"]),
-            train_config=raw["train_config"],
+            train_config=modern_config(raw["train_config"]),
             model_state=raw["model_state"],
             optimizer_state=raw.get("optimizer_state"),
             scheduler_state=raw.get("scheduler_state"),
@@ -109,8 +120,8 @@ def from_dict(raw: dict, v1_defaults: dict | None = None) -> Checkpoint:
 
 
 def _from_v1(raw: dict, defaults: dict) -> Checkpoint:
-    config = {**defaults, **raw["config"]}
-    missing = [k for k in ("task", "p", "frac_train", "seed") if k not in config]
+    config = modern_config({**defaults, **raw["config"]})
+    missing = [k for k in ("task", "modulus", "frac_train", "seed") if k not in config]
     if missing:
         raise KeyError(f"schema-1 checkpoint config lacks {missing}; pass them via v1_defaults")
     # d_vocab was never stored; the embedding matrix is (d_model, d_vocab).

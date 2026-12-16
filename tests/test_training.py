@@ -8,7 +8,7 @@ def _cfg(**kw):
     kw.setdefault("num_epochs", 20)
     return ExperimentConfig(
         task="mul",
-        p=7,
+        modulus=7,
         d_model=8,
         d_mlp=16,
         num_heads=2,

@@ -10,7 +10,7 @@ ergonomic accessors:
   ``cache["mlp_post", 0]`` to name the block (TransformerLens-style). In a
   multi-block model the bare short name is ambiguous and raises ``KeyError``.
 - ``cache.final(name)`` — the final-position slice ``t[..., -1, :]``.
-- ``cache.grid(name)`` — reshape the ``(p², ...)`` first dim to ``(p, p, ...)``
+- ``cache.grid(name)`` — reshape the ``(V², ...)`` first dim to ``(V, V, ...)``
   for value-token (a, b) grid analyses; ``group=True`` gives the (n, n) view
   over the task's cyclic group (see :mod:`crypto_interp.interp.grids`).
 - ``cache.decompose_resid()`` — return the {resid_pre, attn_out, mlp_out}
@@ -81,12 +81,12 @@ def resolve_name(names: Iterable[str], key: HookKey) -> str:
 
 
 class ActivationCache:
-    def __init__(self, cache_dict: dict, p: int | None = None, structure=None):
+    def __init__(self, cache_dict: dict, n_values: int | None = None, structure=None):
         # detach tensors to drop graphs; pass non-tensors through (e.g., logits, all_inputs)
         self._cache = {
             k: (v.detach() if isinstance(v, torch.Tensor) else v) for k, v in cache_dict.items()
         }
-        self._p = p
+        self._n_values = n_values
         self._structure = structure
 
     # ---------- dict-like interface ----------
@@ -116,7 +116,7 @@ class ActivationCache:
         return self._cache.items()
 
     def __repr__(self) -> str:
-        return f"ActivationCache({len(self._cache)} keys, p={self._p})"
+        return f"ActivationCache({len(self._cache)} keys, n_values={self._n_values})"
 
     # ---------- name resolution ----------
     def _resolve(self, key: HookKey) -> str:
@@ -134,12 +134,12 @@ class ActivationCache:
         # patterns it's [..., -1, :]. Both behave the same for our use.
         return t[..., -1, :]
 
-    def grid(self, key: HookKey, p: int | None = None, group: bool = False):
-        """Reshape the full-grid ``(p², ...)`` first dim to ``(p, p, ...)`` over (a, b).
+    def grid(self, key: HookKey, n_values: int | None = None, group: bool = False):
+        """Reshape the full-grid ``(V², ...)`` first dim to ``(V, V, ...)`` over (a, b).
 
         ``group=True`` returns the (n, n, ...) view over the task's cyclic group,
         the same grid as :func:`crypto_interp.interp.grids.compute_logits_grid`.
-        Requires p (and, for ``group``, the structure), set by
+        Requires the value-token count V (and, for ``group``, the structure), set by
         :func:`~crypto_interp.interp.activations.cache_all`.
         """
         from .grids import as_full_grid, to_group
@@ -148,10 +148,10 @@ class ActivationCache:
             if self._structure is None:
                 raise ValueError("grid(group=True) needs the task's structure (use cache_all)")
             return to_group(self[key], self._structure)
-        p = p or self._p
-        if p is None:
-            raise ValueError("grid() requires p (pass at construction via cache_all, or here)")
-        return as_full_grid(self[key], p)
+        n_values = n_values or self._n_values
+        if n_values is None:
+            raise ValueError("grid() needs the value-token count (set by cache_all, or pass it)")
+        return as_full_grid(self[key], n_values)
 
     def decompose_resid(self) -> dict[str, torch.Tensor]:
         """Per-component contributions to the residual stream (1-block model).

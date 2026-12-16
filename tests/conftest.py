@@ -16,7 +16,7 @@ def loaded_run():
 
     model, ds, _ = load_run(REFERENCE_CKPT)
     model.eval()
-    basis, ci = char_index(ds.p)
+    basis, ci = char_index(ds.modulus)
     return model, ds, basis, ci
 
 

@@ -24,7 +24,7 @@ from crypto_interp.training import ExperimentConfig
 
 CONFIG = ExperimentConfig(
     task="mul",
-    p=181,
+    modulus=181,
     frac_train=0.3,
     seed=0,
     d_model=24,

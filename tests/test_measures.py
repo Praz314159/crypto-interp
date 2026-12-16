@@ -33,7 +33,7 @@ class Probe:
 def probe(S, scale: float = 1.0) -> Probe:
     CALLS.append(scale)
     W = S.model.embed.W_E.detach().double().numpy()
-    return Probe(S.ds.p, S.ds.n_test, scale, (1, 2), scale * W[:2, :3])
+    return Probe(S.ds.modulus, S.ds.n_test, scale, (1, 2), scale * W[:2, :3])
 
 
 @pytest.fixture
@@ -96,7 +96,7 @@ def test_entries_with_stale_fields_are_recomputed(run_dir):
 def test_over_runs_and_trajectories(tmp_path):
     cfg = dict(
         task="mul",
-        p=7,
+        modulus=7,
         d_model=8,
         d_mlp=16,
         num_heads=2,

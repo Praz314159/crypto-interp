@@ -38,7 +38,7 @@ from crypto_interp.interp import Session
 
 def char_plane(S: Session, k: int) -> tuple[np.ndarray, np.ndarray]:
     """Orthonormal 2D frame (e1, e2) of character k's plane in embedding space."""
-    W_E = S.model.embed.W_E.detach().double()[:, : S.ds.p]  # (d_model, value tokens)
+    W_E = S.model.embed.W_E.detach().double()[:, : S.ds.modulus]  # (d_model, value tokens)
     c = (W_E @ S.basis[S.ci.cos[k]]).numpy()
     e1 = c / (np.linalg.norm(c) + 1e-12)
     if k in S.ci.sin:
@@ -72,7 +72,7 @@ def neuron_phases(
 
 def make_figure(S: Session, a: int, b: int, K: list[int] | None = None):
     s = S.ds.structure
-    p, n = S.ds.p, s.n
+    p, n = S.ds.modulus, s.n
     mul = s.op == "×"
     if s.position[a % p] < 0 or s.position[b % p] < 0:
         raise ValueError(

@@ -23,7 +23,7 @@ def traj():
                 rows.append(
                     dict(
                         run=f"e{p}/s{seed}",
-                        p=p,
+                        modulus=p,
                         seed=seed,
                         epoch=epoch,
                         regime=reg,
@@ -127,7 +127,7 @@ def test_population_and_theory_figures_render():
 
     lat = pd.DataFrame(
         [
-            {"p": p, "regime": r, "K": (3, 10), "helper_mult": (2,)}
+            {"modulus": p, "regime": r, "K": (3, 10), "helper_mult": (2,)}
             for p in (113, 127)
             for r in ("grokked", "CRT-fail")
         ]

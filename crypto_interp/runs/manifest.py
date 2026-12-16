@@ -23,7 +23,7 @@ from pathlib import Path
 
 from ..data.spec import TaskSpec
 from ..models import TransformerConfig
-from .checkpoint import Checkpoint, checkpoint_paths, load_checkpoint
+from .checkpoint import Checkpoint, checkpoint_paths, load_checkpoint, modern_config
 
 MANIFEST = "manifest.json"
 MANIFEST_VERSION = 2
@@ -35,8 +35,16 @@ _DERIVED_KEYS = ("n_checkpoints", "checkpoint_steps", "file_dates", "has_metrics
 
 
 def read_manifest(run_dir: str | Path) -> dict:
+    """The run's manifest, with its configs under current key names (see
+    :func:`~crypto_interp.runs.checkpoint.modern_config`)."""
     path = Path(run_dir) / MANIFEST
-    return json.loads(path.read_text()) if path.exists() else {}
+    if not path.exists():
+        return {}
+    manifest = json.loads(path.read_text())
+    for key in ("task", "train_config"):
+        if key in manifest:
+            manifest[key] = modern_config(manifest[key])
+    return manifest
 
 
 def write_manifest(run_dir: str | Path, manifest: dict) -> None:

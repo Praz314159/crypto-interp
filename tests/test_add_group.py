@@ -19,10 +19,10 @@ def add_run(tmp_path_factory):
     """A tiny add mod 12 run (not grokked: the analyses must run, not succeed)."""
     path = tmp_path_factory.mktemp("exp") / "001_add" / "runs" / "n12"
     cfg = ExperimentConfig(
-        task="add", p=12, d_model=8, d_mlp=16, num_heads=2, d_head=4,
+        task="add", modulus=12, d_model=8, d_mlp=16, num_heads=2, d_head=4,
         num_epochs=40, save_every=20, log_every=1000, metrics_every=10,
     )  # fmt: skip
-    task = TaskSpec(cfg.task, cfg.p, cfg.frac_train, cfg.seed)
+    task = TaskSpec(cfg.task, cfg.modulus, cfg.frac_train, cfg.seed)
     train(cfg, path, callbacks=[EmbeddingEnergyCallback.for_task(task, every=10)])
     return Run.open(path)
 

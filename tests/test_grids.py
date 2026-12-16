@@ -37,5 +37,6 @@ def test_cache_group_view_matches_logits_grid(loaded_run):
     cache = cache_all(model, ds)
     from_cache = cache.grid("logits", group=True)[:, :, -1, :].double()
     direct = compute_logits_grid(model, ds)
-    assert from_cache.shape == direct.shape == (ds.p - 1, ds.p - 1, ds.vocab_size)
+    n = ds.structure.n
+    assert from_cache.shape == direct.shape == (n, n, ds.vocab_size)
     assert torch.allclose(from_cache, direct, atol=1e-5)

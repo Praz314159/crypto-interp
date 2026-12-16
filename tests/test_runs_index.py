@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 
 import pytest
 
@@ -9,7 +10,7 @@ from crypto_interp.training import ExperimentConfig, train
 def _train(root, experiment, name, **kw):
     cfg = dict(
         task="mul",
-        p=7,
+        modulus=7,
         d_model=8,
         d_mlp=16,
         num_heads=2,
@@ -80,3 +81,28 @@ def test_old_manifest_is_read_through(tmp_path):
     run_dir = _train(tmp_path, "003_old", "x_seed0")
     (run_dir / "manifest.json").write_text(json.dumps({"backfilled": True, "config": {"seed": 99}}))
     assert runs.Run.open(run_dir).task.seed == 0
+
+
+def test_runs_written_before_the_rename_read_with_modulus(tmp_path):
+    """Manifests and checkpoints written before ``p`` became ``modulus`` are read
+    under the new name; the files on disk are not rewritten."""
+    run_dir = _train(tmp_path, "003_old", "renamed_seed0")
+    path = run_dir / "manifest.json"
+    manifest = json.loads(path.read_text())
+    for key in ("task", "train_config"):
+        manifest[key] = {("p" if k == "modulus" else k): v for k, v in manifest[key].items()}
+    path.write_text(json.dumps(manifest))
+
+    run = runs.Run.open(run_dir)
+    assert run.task.modulus == 7 and run.config()["modulus"] == 7 and "p" not in run.config()
+    assert [r.name for r in runs.query(tmp_path, modulus=7)] == ["renamed_seed0"]
+    assert '"p": 7' in path.read_text()  # untouched on disk
+
+
+def test_the_bundled_checkpoint_predates_the_rename_and_still_loads():
+    from crypto_interp.runs import load_checkpoint
+
+    fixture = Path(__file__).parent / "fixtures" / "mul_p113_d24_m32_seed1" / "checkpoint_009999.pt"
+    ck = load_checkpoint(fixture)
+    assert ck.task.modulus == 113
+    assert ck.train_config["modulus"] == 113 and "p" not in ck.train_config

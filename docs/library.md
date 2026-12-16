@@ -62,7 +62,7 @@ are shared between measures.
 ```pycon
 >>> from crypto_interp.interp import Session
 >>> S = Session.from_run("tests/fixtures/mul_p113_d24_m32_seed1")
->>> S.ds.p, S.ds.n_train, S.ds.n_test
+>>> S.ds.modulus, S.ds.n_train, S.ds.n_test
 (113, 3830, 8939)
 >>> tuple(S.logits_grid.shape)  # every (a, b) of units, final position, all tokens
 (112, 112, 114)

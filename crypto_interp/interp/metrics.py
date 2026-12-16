@@ -49,7 +49,7 @@ class EmbeddingEnergyTracker:
         for epoch in ...:
             ...
             if epoch % every == 0:
-                tracker.record(epoch, model.embed.W_E[:, :ds.p])
+                tracker.record(epoch, model.embed.W_E[:, :ds.modulus])
         tracker.save(run_dir / "metrics.pt", config={...})
     """
 
@@ -129,7 +129,7 @@ class EmbeddingEnergyCallback:
 
 
 def char_energy(W_E_values: torch.Tensor, basis: torch.Tensor, ci: CharIndex) -> np.ndarray:
-    """Per-character energy of ``W_E_values`` (d_model, p), as a numpy array
+    """Per-character energy of ``W_E_values`` (d_model, V), as a numpy array
     indexed by ``k-1`` (length ``max(ci.freqs)``). Same quantity as
     ``per_frequency_energy_from_embedding`` (re-keyed for script use)."""
     coef = torch.einsum("kp,dp->kd", basis.to(torch.float64), W_E_values.to(torch.float64))
@@ -141,7 +141,7 @@ def char_energy(W_E_values: torch.Tensor, basis: torch.Tensor, ci: CharIndex) ->
 
 
 def char_energy_batch(W_E_stack: torch.Tensor, basis: torch.Tensor, ci: CharIndex) -> np.ndarray:
-    """Per-character energy over a time axis. ``W_E_stack`` is (T, d_model, p);
+    """Per-character energy over a time axis. ``W_E_stack`` is (T, d_model, V);
     returns (T, max(ci.freqs))."""
     coef = torch.einsum("kp,tdp->tkd", basis.to(torch.float64), W_E_stack.to(torch.float64))
     E = (coef**2).sum(dim=2)  # (T, n_basis)

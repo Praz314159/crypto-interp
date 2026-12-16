@@ -246,7 +246,7 @@ def token_table(target):
             rows.append(
                 {
                     "run": run.id,
-                    "p": run.task.p,
+                    "modulus": run.task.modulus,
                     "n": len(tokens),
                     "seed": run.task.seed,
                     "regime": kn.regime,

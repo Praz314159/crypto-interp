@@ -15,7 +15,7 @@ def run(tmp_path_factory):
     path = tmp_path_factory.mktemp("exp") / "runs" / "r"
     cfg = ExperimentConfig(
         task="mul",
-        p=11,
+        modulus=11,
         d_model=16,
         d_mlp=32,
         num_heads=2,

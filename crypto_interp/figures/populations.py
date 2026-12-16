@@ -36,18 +36,18 @@ def _factor_str(n: int) -> str:
 
 
 def lattice(df):
-    primes = sorted(df["p"].unique())
+    primes = sorted(df["modulus"].unique())
     grok = df[df["regime"] == "grokked"]
     fig, axes = plt.subplots(1, 3, figsize=(16, 4.8))
 
     ax = axes[0]
-    rates = [(df[df.p == p].regime == "grokked").mean() for p in primes]
+    rates = [(df[df.modulus == p].regime == "grokked").mean() for p in primes]
     ax.bar(range(len(primes)), rates, color="steelblue", alpha=0.85)
     for i, p in enumerate(primes):
         ax.text(
             i,
             rates[i] + 0.02,
-            f"{(grok.p == p).sum()}/{(df.p == p).sum()}",
+            f"{(grok.modulus == p).sum()}/{(df.modulus == p).sum()}",
             ha="center",
             fontsize=9,
         )
@@ -57,7 +57,7 @@ def lattice(df):
     width = 0.8 / len(primes)
     sizes = sorted({len(k) for k in grok["K"]}) or [0]
     for i, p in enumerate(primes):
-        c = Counter(len(k) for k in grok[grok.p == p]["K"])
+        c = Counter(len(k) for k in grok[grok.modulus == p]["K"])
         axes[1].bar(
             np.array(sizes) + (i - (len(primes) - 1) / 2) * width,
             [c.get(s, 0) for s in sizes],
@@ -69,7 +69,7 @@ def lattice(df):
 
     mults = sorted({m for ms in grok["helper_mult"] for m in ms if m}) or [2]
     for i, p in enumerate(primes):
-        c = Counter(m for ms in grok[grok.p == p]["helper_mult"] for m in ms if m)
+        c = Counter(m for ms in grok[grok.modulus == p]["helper_mult"] for m in ms if m)
         axes[2].bar(
             np.array(mults) + (i - (len(primes) - 1) / 2) * width,
             [c.get(m, 0) for m in mults],
