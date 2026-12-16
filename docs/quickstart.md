@@ -75,7 +75,8 @@ crypto-interp figure cluster --run tests/fixtures/mul_p113_d24_m32_seed1 --k 10 
 crypto-interp figure walkthrough --run tests/fixtures/mul_p113_d24_m32_seed1 --a 7 --b 12 --out figs/walkthrough.png
 ```
 
-`cluster` is the figure in the README. `walkthrough` follows one input,
+`cluster` shows the χ10 neurons' output beside cos(θ₁₀(a) + θ₁₀(b)), in
+natural and discrete-log order. `walkthrough` follows one input,
 7 × 12, through the model: each token's position on each clock, the angles
 adding, the neuron clusters responding, and the per-character logit waves
 summing to a peak at 84.
