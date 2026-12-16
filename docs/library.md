@@ -92,7 +92,9 @@ tokens that are group elements, and each one's coordinate x in ℤ/n. For
 addition mod n, token t has coordinate t. For multiplication mod p, token
 t ≠ 0 has coordinate dlog(t), so n = p − 1. Multiplication mod p is addition
 mod p − 1 with the tokens renamed, and every analysis is written against the
-structure, so it applies to both:
+structure, so it applies to both. `tests/test_mul_add_equivalence.py` checks the
+renaming on the training itself: an addition run started from correspondingly
+permuted weights reproduces a multiplication run's losses and weights.
 
 ```pycon
 >>> from crypto_interp.data import TaskSpec
