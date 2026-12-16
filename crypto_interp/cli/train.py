@@ -1,4 +1,10 @@
-"""``crypto-interp train`` and ``crypto-interp sweep``."""
+"""``crypto-interp train`` and ``crypto-interp sweep``.
+
+``sweep`` has two forms. With ``--seeds`` it trains seeds × a grid of overrides
+given as flags. Without, it trains the experiment's declared population, the
+``SWEEP`` in its ``config.py`` (see :mod:`crypto_interp.training.sweep`): every
+run of the spec that is not on disk yet.
+"""
 
 from __future__ import annotations
 
@@ -9,7 +15,6 @@ import os
 import subprocess
 import sys
 import time
-from dataclasses import fields, replace
 from pathlib import Path
 
 from ..runs import DEFAULT_ROOT, checkpoint_paths
@@ -28,32 +33,38 @@ _CADENCE = {
 }
 
 
-def load_experiment_config(root: Path, experiment: str):
-    """``CONFIG`` from ``<root>/<experiment>/config.py``."""
+def load_experiment(root: Path, experiment: str):
+    """The module ``<root>/<experiment>/config.py``."""
     path = Path(root) / experiment / "config.py"
     if not path.exists():
         raise SystemExit(f"no config at {path}")
     spec = importlib.util.spec_from_file_location(f"experiment_{experiment}", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    return module.CONFIG
+    return module
+
+
+def load_experiment_config(root: Path, experiment: str):
+    """``CONFIG`` from ``<root>/<experiment>/config.py``."""
+    return load_experiment(root, experiment).CONFIG
+
+
+def load_experiment_sweep(root: Path, experiment: str):
+    """``(CONFIG, SWEEP)`` from the experiment's ``config.py``; it must declare ``SWEEP``."""
+    module = load_experiment(root, experiment)
+    if not hasattr(module, "SWEEP"):
+        raise SystemExit(f"{experiment}/config.py declares no SWEEP; pass --seeds and --grid")
+    return module.CONFIG, module.SWEEP
 
 
 def with_overrides(cfg, overrides: dict):
     """``cfg`` with ``overrides`` applied, each coerced to its field's type."""
-    types = {f.name: f.type for f in fields(cfg)}
-    coerced = {}
-    for key, value in overrides.items():
-        if key not in types:
-            raise SystemExit(f"unknown config field {key!r}; known: {sorted(types)}")
-        t = types[key] if isinstance(types[key], str) else types[key].__name__
-        if t == "bool":
-            coerced[key] = str(value).lower() in {"1", "true", "yes"}
-        elif t in ("int", "float"):
-            coerced[key] = {"int": int, "float": float}[t](value)
-        else:
-            coerced[key] = value
-    return replace(cfg, **coerced)
+    from ..training.sweep import with_overrides as apply
+
+    try:
+        return apply(cfg, overrides)
+    except ValueError as e:
+        raise SystemExit(str(e)) from e
 
 
 def default_tag(overrides: dict, seed: int) -> str:
@@ -122,7 +133,37 @@ def train_main(args) -> None:
 
 
 def sweep_main(args) -> None:
-    """Train every (grid cell × seed) in parallel subprocesses."""
+    """Train a sweep in parallel subprocesses: the experiment's SWEEP, or the
+    seeds × grid given as flags."""
+    jobs = _spec_jobs(args) if args.seeds is None else _flag_jobs(args)
+    _run_jobs(jobs, args)
+
+
+def _spec_jobs(args) -> list[tuple[str, dict]]:
+    """The runs of the experiment's SWEEP that are not on disk yet."""
+    from ..training.sweep import status
+
+    given = [f for f in ("set", "grid") if getattr(args, f)]
+    given += [f for f in ("tag_format", "num_epochs") if getattr(args, f) is not None]
+    if given:
+        flags = ", ".join("--" + f.replace("_", "-") for f in given)
+        raise SystemExit(f"{flags}: the experiment's SWEEP defines the runs; edit it instead")
+    base, sweep = load_experiment_sweep(args.root, args.experiment)
+    cadence = _cli_overrides(args)  # only --save-every, --metrics-every, --device remain
+    table = status(sweep, base, args.root / args.experiment / "runs")
+    counts = table["status"].value_counts().to_dict()
+    print(", ".join(f"{n} {s}" for s, n in counts.items()), f"of {len(sweep)} in the spec")
+    for row in table[table["status"].isin(["unfinished", "mismatched"])].itertuples():
+        print(f"  not touched: {row.tag} ({row.status}: {row.detail})")
+    by_tag = {run.tag: run.overrides for run in sweep}
+    missing = table.loc[table["status"] == "missing", "tag"]
+    return [(tag, {**cadence, **by_tag[tag]}) for tag in missing]
+
+
+def _flag_jobs(args) -> list[tuple[str, dict]]:
+    """Seeds × the --grid cells, named by --tag-format (or the default)."""
+    from ..training.sweep import finished
+
     seeds = parse_value(args.seeds)
     seeds = list(seeds) if isinstance(seeds, (range, list)) else [seeds]
     grid = parse_assignments(args.grid)
@@ -140,42 +181,42 @@ def sweep_main(args) -> None:
             )
             run_dir = args.root / args.experiment / "runs" / tag
             if args.skip_existing and checkpoint_paths(run_dir):
+                cfg = with_overrides(
+                    load_experiment_config(args.root, args.experiment), {**fixed, **cell}
+                )
                 state = (
                     "finished"
-                    if _finished(run_dir, {**fixed, **cell}, args)
-                    else ("unfinished: resume it with `train --resume`, or remove it, then rerun")
+                    if finished(run_dir, cfg)
+                    else "unfinished: resume it with `train --resume`, or remove it, then rerun"
                 )
                 print(f"skip {tag} ({state})")
                 continue
-            cmd = [
-                sys.executable,
-                "-u",
-                "-m",
-                "crypto_interp.cli",
-                "train",
-                "--experiment",
-                args.experiment,
-                "--root",
-                str(args.root),
-                "--seed",
-                str(seed),
-                "--tag",
-                tag,
-            ]
-            for k, v in {**fixed, **cell}.items():
-                cmd += ["--set", f"{k}={v}"]
-            jobs.append((tag, run_dir, cmd))
+            jobs.append((tag, {**fixed, **cell, "seed": seed}))
+    return jobs
 
+
+def _run_jobs(jobs: list[tuple[str, dict]], args) -> None:
+    """Train each ``(tag, overrides)`` in a subprocess, ``--jobs`` at a time."""
     print(f"{len(jobs)} runs, {args.jobs} at a time")
     env = os.environ.copy()
     if args.threads_per_job:
         env["OMP_NUM_THREADS"] = env["MKL_NUM_THREADS"] = str(args.threads_per_job)
+    queue = list(jobs)
     running, failed, start = [], [], time.time()
-    while jobs or running:
-        while jobs and len(running) < args.jobs:
-            tag, run_dir, cmd = jobs.pop(0)
-            run_dir.parent.mkdir(parents=True, exist_ok=True)
-            log = open(run_dir.parent / f"{tag}.log", "w")
+    while queue or running:
+        while queue and len(running) < args.jobs:
+            tag, overrides = queue.pop(0)
+            cmd = [
+                sys.executable, "-u", "-m", "crypto_interp.cli", "train",
+                "--experiment", args.experiment, "--root", str(args.root), "--tag", tag,
+                "--seed", str(overrides["seed"]),
+            ]  # fmt: skip
+            for k, v in overrides.items():
+                if k != "seed":
+                    cmd += ["--set", f"{k}={v}"]
+            runs_dir = args.root / args.experiment / "runs"
+            runs_dir.mkdir(parents=True, exist_ok=True)
+            log = open(runs_dir / f"{tag}.log", "w")
             running.append(
                 (tag, subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT, env=env), log)
             )
@@ -187,18 +228,9 @@ def sweep_main(args) -> None:
                 continue
             log.close()
             running.remove(item)
-            status = "done" if proc.returncode == 0 else f"FAILED (rc {proc.returncode})"
+            result = "done" if proc.returncode == 0 else f"FAILED (rc {proc.returncode})"
             if proc.returncode:
                 failed.append(tag)
-            print(f"  [{time.time() - start:6.0f}s] {tag} {status}")
+            print(f"  [{time.time() - start:6.0f}s] {tag} {result}")
     if failed:
         raise SystemExit(f"{len(failed)} runs failed: {failed}")
-
-
-def _finished(run_dir: Path, overrides: dict, args) -> bool:
-    """A run is finished if its last checkpoint is at the final epoch."""
-    ckpts = checkpoint_paths(run_dir)
-    cfg = with_overrides(load_experiment_config(args.root, args.experiment), overrides)
-    from ..runs import checkpoint_epoch
-
-    return checkpoint_epoch(ckpts[-1]) >= cfg.num_epochs - 1

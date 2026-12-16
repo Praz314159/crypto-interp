@@ -5,6 +5,7 @@
     crypto-interp train   --experiment 003_dmodel_sweep_p113 --seed 3 --set d_mlp=20
     crypto-interp sweep   --experiment 004_p127 --seeds 1..20 --set d_model=24 --grid d_mlp=32,128
     crypto-interp runs ls --experiment 003
+    crypto-interp runs status --experiment 008_population
     crypto-interp measure kernel_noise --experiment 003 --where d_mlp=20 --out table.csv
     crypto-interp figure  regimes --experiment 00 --where d_model=24 --out regimes.png
     crypto-interp figure  list
@@ -15,6 +16,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
+from ..runs import DEFAULT_ROOT
 from .select import add_selection_args, parse_assignments, select
 from .train import add_train_args, sweep_main, train_main
 
@@ -74,9 +76,36 @@ def _figure_main(args) -> None:
     print(f"wrote {args.out}")
 
 
+def _status_main(args) -> None:
+    from ..training.sweep import STATUSES, status
+    from .train import load_experiment_sweep
+
+    base, sweep = load_experiment_sweep(args.root, args.experiment)
+    table = status(sweep, base, args.root / args.experiment / "runs")
+    counts = table["status"].value_counts()
+    print(f"{args.experiment}: {len(sweep)} runs in the spec")
+    print("  " + ", ".join(f"{counts[s]} {s}" for s in STATUSES if s in counts))
+    keys = sweep.cell_keys
+    if keys:
+        expected = table[table["status"] != "unexpected"]
+        cells = expected.groupby(keys)["status"].agg(
+            finished=lambda s: int((s == "finished").sum()), total="size"
+        )
+        print("\nfinished / total per cell:")
+        print(cells.to_string())
+    attention = table[~table["status"].isin(["finished", "missing"])]
+    if len(attention):
+        print("\nneeds attention:")
+        for row in attention.itertuples():
+            print(f"  {row.tag}: {row.status} ({row.detail})")
+
+
 def _runs_main(args) -> None:
     from ..runs import rebuild_manifest
 
+    if args.runs_cmd == "status":
+        _status_main(args)
+        return
     if args.runs_cmd == "ls":
         table = select(args).table()
         cols = ["task", "modulus", "n", "seed", "d_model", "d_mlp", "weight_decay", "latest_epoch"]
@@ -102,7 +131,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     s = sub.add_parser("sweep", help="train seeds × a grid of overrides in parallel")
     add_train_args(s)
-    s.add_argument("--seeds", required=True, help="1..20 or 1,2,5")
+    s.add_argument(
+        "--seeds", help="1..20 or 1,2,5; without it, train the experiment's declared SWEEP"
+    )
     s.add_argument(
         "--grid",
         action="append",
@@ -128,6 +159,9 @@ def build_parser() -> argparse.ArgumentParser:
     rsub = r.add_subparsers(dest="runs_cmd", required=True)
     ls = rsub.add_parser("ls")
     add_selection_args(ls)
+    st = rsub.add_parser("status", help="check an experiment's runs against its SWEEP")
+    st.add_argument("--experiment", required=True)
+    st.add_argument("--root", type=Path, default=DEFAULT_ROOT)
     rb = rsub.add_parser("rebuild-manifests")
     rb.add_argument("dirs", nargs="+", type=Path)
     r.set_defaults(func=_runs_main)

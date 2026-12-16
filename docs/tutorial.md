@@ -74,6 +74,27 @@ That is 80 runs. Rerun with `--skip-existing` to train only the missing
 ones. [`infra/runpod/`](../infra/runpod/README.md) runs sweeps on a rented
 GPU.
 
+For a population you will analyse, declare it instead, as `SWEEP` in the
+experiment's `config.py`, beside `CONFIG`:
+
+```python no-run
+from crypto_interp.training.sweep import Sweep
+
+TAG = "m{d_mlp}_wd{weight_decay:g}_s{seed}"
+ROUND1 = Sweep.grid(seeds=3, tag=TAG, d_mlp=[16, 24, 32], weight_decay=[1.0, 2.0])
+ROUND2 = Sweep.cells([{"d_mlp": 24, "weight_decay": 2.0}], seeds=40, tag=TAG)
+SWEEP = ROUND1 + ROUND2
+```
+
+Seeds are a count (`seeds=3` is seeds 1, 2, 3), and a union keeps every run of
+both parts, so the second round's 40 seeds extend the first round's 3. Then
+`crypto-interp sweep --experiment <id>`, with no `--seeds`, trains every run of
+the spec that is not on disk, and `crypto-interp runs status --experiment <id>`
+checks the population against it. Each run is *finished*, *unfinished*
+(stopped before its last epoch), *missing*, or *mismatched* (its stored config
+disagrees with what its name promises), and run directories the spec does not
+list are reported as *unexpected*. Counts are given per cell.
+
 Expect variety. At small primes, grokking is sensitive to the train
 fraction, the weight decay and the seed: some runs grok, some only memorize
 the training pairs, and some never fit them. `grok_status` tells these apart.
