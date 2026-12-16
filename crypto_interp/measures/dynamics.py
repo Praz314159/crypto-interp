@@ -16,6 +16,12 @@ training record, not one checkpoint's weights.
   * **commitment**: first epoch after which the top-|K| characters always
     contain K;
   * **cliff**: as in grok_status.
+- :func:`loss_spikes`: from the loss history. After a run first solves the task
+  (test loss below ``solved``), each later excursion of the test loss above
+  ``spike`` is a spike, which ends when the loss falls back below ``solved``
+  (de-grokking, and its recovery). The same excursions are found in the train
+  loss: a test spike that a train spike overlaps is optimizer instability; one
+  without is a loss of generalization while the training pairs stay fit.
 """
 
 from __future__ import annotations
@@ -146,4 +152,74 @@ def dynamics_markers(
         ratio_at=float(r[i]),
         epochs=epochs,
         ratio=r,
+    )
+
+
+# --------------------------------------------------------------------------
+# Loss spikes
+# --------------------------------------------------------------------------
+
+
+def excursions(losses, solved: float, spike: float) -> list[tuple[int, int | None, float]]:
+    """``(start, end, peak)`` of each excursion of ``losses`` above ``spike`` after
+    it first falls below ``solved``. An excursion ends at the first epoch back
+    below ``solved``; ``end`` is None if it never gets back."""
+    losses = np.asarray(losses, dtype=np.float64)
+    below = np.flatnonzero(losses < solved)
+    if not len(below):
+        return []
+    out, start, peak = [], None, 0.0
+    for i in range(int(below[0]), len(losses)):
+        x = float(losses[i])
+        if start is None:
+            if x > spike:
+                start, peak = i, x
+        else:
+            peak = max(peak, x)
+            if x < solved:
+                out.append((start, i, peak))
+                start = None
+    if start is not None:
+        out.append((start, None, peak))
+    return out
+
+
+@dataclass
+class LossSpikes:
+    solved_epoch: int | None  # first epoch with test loss < solved; None if never solved
+    n_spikes: int  # test-loss excursions above `spike` after solving
+    n_unrecovered: int  # of those, still above `solved` when training ended
+    n_with_train_spike: int  # of those, overlapped by a train-loss excursion
+    n_train_spikes: int  # train-loss excursions after the train loss first fell below `solved`
+    max_spike: float | None  # highest test loss in any spike
+    spike_start: np.ndarray  # (n_spikes,) first epoch above `spike`
+    spike_end: np.ndarray  # (n_spikes,) first epoch back below `solved`; -1 if never
+    spike_peak: np.ndarray  # (n_spikes,) highest test loss in the spike
+
+
+@run_measure("loss_spikes", version=1)
+def loss_spikes(run, solved: float = 1e-3, spike: float = 1e-2) -> LossSpikes:
+    train, test = _loss_history(run)
+    if len(train) == 0 or len(test) == 0:
+        raise ValueError(f"{run.id} has no loss history")
+    tests, trains = excursions(test, solved, spike), excursions(train, solved, spike)
+    last = len(test)
+
+    def span(e):
+        return e[0], (last if e[1] is None else e[1])
+
+    overlapped = [
+        any(span(t)[0] < span(s)[1] and span(s)[0] < span(t)[1] for t in trains) for s in tests
+    ]
+    solved_at = np.flatnonzero(test < solved)
+    return LossSpikes(
+        solved_epoch=int(solved_at[0]) if len(solved_at) else None,
+        n_spikes=len(tests),
+        n_unrecovered=sum(e[1] is None for e in tests),
+        n_with_train_spike=sum(overlapped),
+        n_train_spikes=len(trains),
+        max_spike=max((e[2] for e in tests), default=None),
+        spike_start=np.array([e[0] for e in tests], dtype=np.int64),
+        spike_end=np.array([-1 if e[1] is None else e[1] for e in tests], dtype=np.int64),
+        spike_peak=np.array([e[2] for e in tests], dtype=np.float64),
     )

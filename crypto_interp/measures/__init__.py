@@ -34,7 +34,14 @@ from .clock import (
     token_table,
 )
 from .core import REGISTRY, Measure, RunMeasure, measure, run_measure
-from .dynamics import DynamicsMarkers, GrokStatus, dynamics_markers, grok_status
+from .dynamics import (
+    DynamicsMarkers,
+    GrokStatus,
+    LossSpikes,
+    dynamics_markers,
+    grok_status,
+    loss_spikes,
+)
 from .errors import ErrorProfile, errors
 from .kernel import REGIMES, KernelNoise, kernel_noise
 from .noise import NOISE_CLASSES, NoiseModes, noise_modes
@@ -43,6 +50,8 @@ __all__ = [
     "run_measure",
     "grok_status",
     "dynamics_markers",
+    "loss_spikes",
+    "LossSpikes",
     "RunMeasure",
     "GrokStatus",
     "DynamicsMarkers",

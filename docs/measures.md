@@ -226,6 +226,22 @@ From the loss history: `memorized_epoch` (train loss first below
 `mem_thresh`), `cliff_epoch` (test loss first below `grok_thresh`), and
 `status`, one of `grokked`, `memorized-only` or `no-fit`.
 
+### `loss_spikes`
+
+De-grokking, from the loss history. After a run first solves the task (test
+loss below `solved`, default 10⁻³), each later excursion of the test loss above
+`spike` (default 10⁻²) is a spike; it ends when the loss falls back below
+`solved`, or stays unrecovered. The same excursions are found in the train
+loss. A test spike that a train spike overlaps is optimizer instability; one
+without is a loss of generalization while the training pairs stay fit.
+
+| field | |
+|---|---|
+| `solved_epoch` | first epoch with test loss below `solved` (None if never) |
+| `n_spikes`, `n_unrecovered`, `max_spike` | test-loss spikes after solving, how many never recovered, the highest |
+| `n_with_train_spike`, `n_train_spikes` | test spikes overlapped by a train spike; train-loss spikes in all |
+| `spike_start`, `spike_end`, `spike_peak` | arrays, one entry per test spike (`spike_end` −1 if unrecovered) |
+
 ### `dynamics_markers`
 
 From the per-character embedding energy recorded during training
