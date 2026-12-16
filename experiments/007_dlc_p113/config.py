@@ -7,13 +7,15 @@ the same configuration over many seeds and ask whether the others are CRT
 failures (gcd(K ∪ {112}) > 1) or something else.
 
 The main arm is task="mul_units", as in the paper. The control arm sets
-task="mul" (inputs include 0), with everything else equal:
+task="mul" (inputs include 0), with everything else equal. SWEEP declares both
+arms over 30 seeds:
 
-    crypto-interp sweep --experiment 007_dlc_p113 --seeds 1..30 \
-        --grid task=mul_units,mul --tag-format '{task}_seed{seed}'
+    crypto-interp sweep --experiment 007_dlc_p113
+    crypto-interp runs status --experiment 007_dlc_p113
 """
 
 from crypto_interp.training import ExperimentConfig
+from crypto_interp.training.sweep import Sweep
 
 CONFIG = ExperimentConfig(
     task="mul_units",
@@ -38,3 +40,5 @@ CONFIG = ExperimentConfig(
     device="auto",
     notes="Discrete Log Clock replication (Nguyen 2026; Nanda et al. 2023 hyperparameters).",
 )
+
+SWEEP = Sweep.grid(seeds=30, tag="{task}_seed{seed}", task=["mul_units", "mul"])
