@@ -1,4 +1,4 @@
-"""Config for experiment 007: replicate the Discrete Log Clock setup at p = 113.
+"""Experiment 007: replicate the Discrete Log Clock setup at p = 113.
 
 Nguyen (2026), "The Discrete Log Clock", trains Nanda et al.'s (2023)
 one-layer model on a·b mod 113 over the units, {1..112}², and reports that

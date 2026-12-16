@@ -1,4 +1,4 @@
-"""Config for experiment 005: modular multiplication mod 181 (depth-2 Sylow test).
+"""Experiment 005: multiplication mod 181, a test of depth-2 doubling chains.
 
 p=181: p-1 = 180 = 2^2 * 3^2 * 5, so the Sylow-2 part of the character group is
 Z/4 (v2=2). This sits between p=127 (v2=1, depth-1 helper chains) and p=113
@@ -8,9 +8,7 @@ divisible by 4, chi_k -> chi_2k -> chi_4k with the order halving at each step
 (e.g. 180 -> 90 -> 45). Finding a helper-of-a-helper (chi_4k helps chi_2k helps
 chi_k) at p=181 -- but not at p=127 -- is the key falsifiable signal.
 
-Architecture mirrors p=113/p=127 (d_model=24) for comparability. The detector is
-now fold-aware (n=180 folds frequencies >90), so doublings whose raw index 2k>90
-are still labeled correctly.
+Architecture mirrors p=113/p=127 (d_model=24) for comparability.
 
 Sweep:
     crypto-interp sweep --experiment 005_p181 --set d_model=24 --set d_mlp=32 \
@@ -53,7 +51,7 @@ CONFIG = ExperimentConfig(
         "Depth-2 Sylow-2 test at p=181 (p-1 = 2^2*3^2*5, Sylow-2 = Z/4, v2=2). "
         "Predicts order-descending doubling chains up to depth 2 (a helper-of-a-"
         "helper), between p=127 (depth 1) and p=113 (depth 4). Train a few seeds "
-        "at d_mlp=32, then run essential_characters + find_primary_helper_pairs "
-        "(fold-aware) and check max chain depth tracks v2(p-1)."
+        "at d_mlp=32, then check that the deepest helper chain (measures.helpers) "
+        "tracks v2(p-1)."
     ),
 )

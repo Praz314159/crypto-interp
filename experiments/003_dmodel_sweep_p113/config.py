@@ -1,4 +1,4 @@
-"""Config for experiment 003: d_model sweep for mul mod 113.
+"""Experiment 003: model-width sweeps for multiplication mod 113.
 
 Baseline values mirror experiment 001. Runs override d_model (and d_mlp,
 weight_decay, seed) per run, e.g.:
