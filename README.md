@@ -1,5 +1,7 @@
 # crypto-interp
 
+[![CI](https://github.com/Praz314159/crypto-interp/actions/workflows/ci.yml/badge.svg)](https://github.com/Praz314159/crypto-interp/actions/workflows/ci.yml)
+
 A toolkit for the mechanistic interpretability of cryptographically relevant
 computational number theory.
 
@@ -140,6 +142,11 @@ crypto-interp figure list
 | [Tutorial](docs/tutorial.md) | Train, select runs, measure a population, write a measure. |
 | [Measures](docs/measures.md) | Every measure, what it computes, and its fields. |
 | [Library](docs/library.md) | Layers, run format, the group structure, interventions. |
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for setup, checks and conventions.
+AI coding agents should also read [AGENTS.md](AGENTS.md).
 
 ## Citing
 
