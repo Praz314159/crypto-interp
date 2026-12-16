@@ -1,10 +1,10 @@
-"""Config for experiment 002: minimum d_model for grokking mul mod 113.
+"""Experiment 002: the smallest d_model that groks multiplication mod 113.
 
-Identical to experiment 001 except d_model is shrunk from 128 → 12 and the
-training budget is doubled to allow for slower grokking onset. The
-prediction (see README.md) is that d_model=12 sits just above the practical
-floor of ~10, so it should grok — possibly with a smaller |K| or smaller
-PosEmbed than the d_model=128 baseline.
+Experiment 001 with d_model shrunk from 128 to 12 and a longer training budget,
+since smaller models often grok later. The algorithm needs 2|K| = 8 embedding
+dimensions for four characters (a cos and a sin each) plus about 2 for the
+positional embedding, so d_model = 12 sits just above that floor of ~10 and
+should grok, perhaps with a smaller K.
 """
 
 from crypto_interp.training import ExperimentConfig
@@ -36,9 +36,7 @@ CONFIG = ExperimentConfig(
     device="auto",
     notes=(
         "Minimum-d_model probe. Prediction: groks within 20k epochs. "
-        "Algorithmic floor is 2|K|=8 (4 frequencies × cos+sin); add 2 dims "
-        "of rank-2 PosEmbed → 10. d_model=12 has 2 dims of slack on top "
-        "of that 10. Outcome lands the model in one of five regimes "
-        "documented in README.md."
+        "Algorithmic floor is 2|K|=8 (4 frequencies x cos+sin) plus 2 dims "
+        "of rank-2 positional embedding = 10; d_model=12 leaves 2 of slack."
     ),
 )

@@ -1,21 +1,12 @@
-"""Experiment 006 — modular ADDITION at p=113 (the Nanda baseline as a *task*).
+"""Experiment 006: modular addition mod 113, Nanda et al.'s original task.
 
-Existence-proof config for the second task in the harness. Same architecture
-as the mod-mul baseline (d_model=128, d_mlp=512); only the data dispatch
-changes via task="add".
+The same architecture as the multiplication baseline (experiment 001), with
+task="add". Addition mod 113 is the cyclic group Z/113, of prime order, so its
+characters are the ordinary Fourier modes and no CRT failure is possible. It is
+the contrast case for multiplication mod 113, whose group (Z/113)* has order
+112 = 2^4 * 7. Every measure applies to it through the task's CyclicStructure.
 
-This config exists primarily to demonstrate that adding a task to the harness
-is a small extension (one ``data/add.py`` + one ``_TASKS`` registry entry).
-The actual scientific value of training mod-add at p=113 is the *contrast*:
-
-  - mod-add on Z/p uses *additive* Fourier characters of (Z/p, +).
-  - mod-mul on (Z/p)* uses *multiplicative* / Dirichlet characters via the
-    discrete log.
-
-The downstream analyses (essential characters, helper detection, cost atom)
-currently default to the multiplicative basis — they will dispatch on
-``task`` once additive-basis support lands; see ``Session.basis`` in
-``crypto_interp/interp/session.py``.
+    crypto-interp train --experiment 006_add_p113 --seed 1
 """
 
 from crypto_interp.training import ExperimentConfig
@@ -42,10 +33,7 @@ CONFIG = ExperimentConfig(
     metrics_every=50,
     device="auto",
     notes=(
-        "Modular addition baseline at p=113. The Nanda task, run inside our "
-        "harness so we can use the same `Session` verbs to compare against "
-        "modular multiplication. Analysis-side basis dispatch (additive vs "
-        "multiplicative) is deferred to v2 of the harness after the "
-        "lattice-variation experimental program runs."
+        "Modular addition mod 113, Nanda et al.'s task: the contrast case for "
+        "multiplication mod 113, analysed with the same measures."
     ),
 )

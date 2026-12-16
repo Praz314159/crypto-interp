@@ -1,10 +1,10 @@
-"""Config for experiment 001: modular multiplication mod p=113.
+"""Experiment 001: modular multiplication mod 113, at Nanda et al.'s setup.
 
-Mirrors Nanda's modular-addition hyperparameters exactly so we can apply the
-same Fourier / ablation methodology and read off the difference: additive vs.
-multiplicative character basis.
+Nanda et al.'s modular-addition hyperparameters, applied to multiplication, so
+the same Fourier and ablation methods apply and the difference shows: the
+additive versus the multiplicative character basis.
 
-Scripts read ``CONFIG`` from this module by convention.
+    crypto-interp train --experiment 001_mul_p113 --seed 1
 """
 
 from crypto_interp.training import ExperimentConfig
@@ -32,13 +32,13 @@ CONFIG = ExperimentConfig(
     save_every=500,
     log_every=100,
     metrics_every=50,
-    # CPU forced because MPS doesn't support float64 (Nanda's appendix says
-    # float64 cross-entropy is essential for clean grokking dynamics).
+    # "auto" never picks MPS, which lacks float64: Nanda et al. find float64
+    # cross-entropy essential for clean grokking dynamics.
     device="auto",
     notes=(
-        "Top-priority MVP. Tests whether the DFT-trick generalizes from "
-        "modular addition (Nanda's setup) to modular multiplication. "
-        "Prediction: same circuit, but sparsity lives in the MULTIPLICATIVE "
-        "character basis on (Z/p)*, not the additive basis on Z/p."
+        "Does Nanda et al.'s Fourier algorithm for modular addition carry over "
+        "to multiplication? Prediction: the same circuit, sparse in the "
+        "multiplicative character basis of (Z/p)* rather than the additive "
+        "basis of Z/p."
     ),
 )

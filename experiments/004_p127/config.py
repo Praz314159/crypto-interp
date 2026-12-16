@@ -1,4 +1,4 @@
-"""Config for experiment 004: modular multiplication mod 127 (Sylow-2 test).
+"""Experiment 004: multiplication mod 127, a test of the doubling chains.
 
 p=127 is the "minimal Sylow-2" prime: p-1 = 126 = 2 * 3^2 * 7, so the Sylow-2
 part of the character group is Z/2 (vs Z/16 at p=113). The harmonic-helper
@@ -45,8 +45,7 @@ CONFIG = ExperimentConfig(
     notes=(
         "Sylow-2 test at p=127 (p-1 = 2*3^2*7, Sylow-2 = Z/2). Predicts shallow "
         "(<=1 step) harmonic-helper chains vs up-to-4 at p=113. Train a few seeds "
-        "at tight and comfortable d_mlp, then run essential_characters + "
-        "find_primary_helper_pairs and compare helper-chain depth to the 2-adic "
-        "valuation of p-1."
+        "at tight and comfortable d_mlp, then compare helper-chain depth "
+        "(measures.helpers) to the 2-adic valuation of p-1."
     ),
 )
