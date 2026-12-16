@@ -18,7 +18,7 @@ analyses that anyone can regenerate from the repository.
 - **Any cyclic group.** Addition mod n and multiplication mod p (`add`, `mul`,
   `mul_units`). Analyses are written against the group's structure, so they apply
   to every task and modulus.
-- **Measures.** 13 named, versioned, cached analyses, evaluated on one checkpoint,
+- **Measures.** Named, versioned, cached analyses, evaluated on one checkpoint,
   a training trajectory, or a population of runs, returning pandas tables.
 - **Self-describing runs.** Checkpoints record their task and configs; a run
   index selects runs by config.
