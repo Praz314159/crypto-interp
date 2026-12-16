@@ -14,7 +14,7 @@ from crypto_interp.training import ExperimentConfig
 
 CONFIG = ExperimentConfig(
     task="mul",
-    p=113,
+    modulus=113,
     frac_train=0.3,
     seed=0,
     # Baseline placeholder — the sweep overrides this per child.

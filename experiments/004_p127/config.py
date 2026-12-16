@@ -20,7 +20,7 @@ from crypto_interp.training import ExperimentConfig
 
 CONFIG = ExperimentConfig(
     task="mul",
-    p=127,
+    modulus=127,
     frac_train=0.3,
     seed=0,
     # Match the p=113 helper-analysis architecture for direct comparability.

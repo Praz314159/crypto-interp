@@ -35,7 +35,7 @@ def test_essential_characters_and_helper_pairs(loaded_run):
 
 def test_compute_logits_grid_restores_W_E(loaded_run):
     model, ds, basis, ci = loaded_run
-    p = ds.p
+    p = ds.modulus
     before = model.embed.W_E.detach().clone()
     W_ab = ablate_character(model.embed.W_E.detach()[:, :p], basis, ci, 10)
     W_over = model.embed.W_E.detach().clone()

@@ -39,12 +39,12 @@ def regimes(df):
     marked by regime; and, for CRT failures, the algebraic floor log gcd against L_K,
     the loss of the kernel restricted to K, which the floor bounds from below."""
     fig, (ax, ax2) = plt.subplots(1, 2, figsize=(13, 5.2))
-    primes = sorted(df["p"].unique())
+    primes = sorted(df["modulus"].unique())
     color = {p: f"C{i}" for i, p in enumerate(primes)}
 
     for p in primes:
         for reg in REGIME_ORDER:
-            sel = df[(df["p"] == p) & (df["regime"] == reg)]
+            sel = df[(df["modulus"] == p) & (df["regime"] == reg)]
             if sel.empty:
                 continue
             ax.scatter(
@@ -68,7 +68,7 @@ def regimes(df):
 
     fails = df[df["regime"] == "CRT-fail"]
     for p in primes:
-        sel = fails[fails["p"] == p]
+        sel = fails[fails["modulus"] == p]
         if sel.empty:
             continue
         ax2.scatter(
@@ -141,7 +141,7 @@ def trajectory(traj):
 
 def trajectory_grid(traj, title: str = ""):
     """A panel per run, titled by seed and final regime."""
-    finals = _final(traj).sort_values(["p", "seed"])
+    finals = _final(traj).sort_values(["modulus", "seed"])
     runs = list(finals.index)
     cols = min(4, len(runs))
     rows = (len(runs) + cols - 1) // cols
@@ -176,11 +176,11 @@ def _on_grid(runs, key, grid):
 def trajectory_overlay(traj):
     """Per prime: median L_emp and L_sym with IQR bands over the runs whose kernel
     is eventually solved (final L_sym < 1e-2), and one median exemplar per regime."""
-    primes = sorted(traj["p"].unique())
+    primes = sorted(traj["modulus"].unique())
     fig, axes = plt.subplots(2, len(primes), figsize=(4.9 * len(primes), 7.6), squeeze=False)
     finals = _final(traj)
     for j, p in enumerate(primes):
-        runs_p = [r for r in finals.index if finals.loc[r, "p"] == p]
+        runs_p = [r for r in finals.index if finals.loc[r, "modulus"] == p]
         series = {r: traj[traj["run"] == r].sort_values("epoch") for r in runs_p}
         grid = np.linspace(0, max(float(s["epoch"].max()) for s in series.values()), 240)
 

@@ -17,7 +17,7 @@ def add_selection_args(p: argparse.ArgumentParser) -> None:
         action="append",
         default=[],
         metavar="KEY=VALUE",
-        help="config filter, repeatable: d_mlp=20, seed=1..10, p=127,181",
+        help="config filter, repeatable: d_mlp=20, seed=1..10, modulus=127,181",
     )
     g.add_argument(
         "--select",

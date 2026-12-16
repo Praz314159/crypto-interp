@@ -11,7 +11,8 @@ from ..reference import is_quadratic_residue, tonelli_shanks
 from .base import Dataset, assemble
 
 
-def build(p: int, frac_train: float = 0.3, seed: int = 0) -> Dataset:
+def build(modulus: int, frac_train: float = 0.3, seed: int = 0) -> Dataset:
+    p = modulus
     no_root = p
     eq = p + 1
 
@@ -27,7 +28,7 @@ def build(p: int, frac_train: float = 0.3, seed: int = 0) -> Dataset:
             labels.append(no_root)
 
     return assemble(
-        p=p,
+        modulus=p,
         task="sqrt_of_product",
         pairs=pairs,
         labels=labels,
@@ -40,8 +41,8 @@ def build(p: int, frac_train: float = 0.3, seed: int = 0) -> Dataset:
 
 
 if __name__ == "__main__":
-    ds = build(p=113, frac_train=0.3, seed=0)
-    no_root = ds.p
+    ds = build(modulus=113, frac_train=0.3, seed=0)
+    no_root = ds.modulus
     n_no_root = (ds.labels == no_root).sum().item()
     print(f"task=sqrt_of_product, p=113, vocab={ds.vocab_size}, n_answer={ds.n_answer_tokens}")
     print(f"Total {len(ds.inputs)}, train {ds.n_train}, test {ds.n_test}")

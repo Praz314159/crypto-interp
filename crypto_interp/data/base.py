@@ -1,6 +1,6 @@
 """Shared dataset dataclass and split logic for all modular-arithmetic tasks.
 
-Each per-task module (e.g. data/mul.py) implements `build(p, frac_train, seed)`
+Each per-task module (e.g. data/mul.py) implements `build(modulus, frac_train, seed)`
 returning a `Dataset`. The model and training loop are task-agnostic and use
 the `Dataset` interface uniformly.
 """
@@ -17,7 +17,7 @@ from .structure import CyclicStructure
 
 @dataclass
 class Dataset:
-    p: int
+    modulus: int  # prime p for the mul tasks; n for add
     task: str
     inputs: torch.Tensor  # (N, 3) long
     labels: torch.Tensor  # (N,) long
@@ -38,7 +38,7 @@ class Dataset:
 
 
 def assemble(
-    p: int,
+    modulus: int,
     task: str,
     pairs: list[tuple[int, int]],
     labels: list[int],
@@ -69,7 +69,7 @@ def assemble(
     test_mask = ~train_mask
 
     return Dataset(
-        p=p,
+        modulus=modulus,
         task=task,
         inputs=inputs,
         labels=labels_t,

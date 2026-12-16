@@ -20,19 +20,19 @@ MULTIPLICATIVE_TASKS = frozenset({"mul", "mul_units"})
 GROUP_TASKS = MULTIPLICATIVE_TASKS | {"add"}
 
 
-def group_order(task: str, p: int) -> int | None:
-    """The order n of ``task``'s cyclic group at modulus ``p`` (None for other tasks)."""
+def group_order(task: str, modulus: int) -> int | None:
+    """The order n of ``task``'s cyclic group at ``modulus`` (None for other tasks)."""
     if task in MULTIPLICATIVE_TASKS:
-        return p - 1
-    return p if task == "add" else None
+        return modulus - 1
+    return modulus if task == "add" else None
 
 
-def structure(task: str, p: int) -> CyclicStructure:
-    """The cyclic group ``task`` is defined on, for modulus ``p``."""
+def structure(task: str, modulus: int) -> CyclicStructure:
+    """The cyclic group ``task`` is defined on, at ``modulus``."""
     if task in MULTIPLICATIVE_TASKS:
-        return CyclicStructure.multiplicative(p)
+        return CyclicStructure.multiplicative(modulus)
     if task == "add":
-        return CyclicStructure.additive(p)
+        return CyclicStructure.additive(modulus)
     raise ValueError(f"task {task!r} is not a cyclic group task; known: {sorted(GROUP_TASKS)}")
 
 

@@ -16,7 +16,7 @@ fields, so one experiment holds a family of related runs. For example,
 ```python no-run
 CONFIG = ExperimentConfig(
     task="mul",
-    p=113,
+    modulus=113,
     frac_train=0.3,  # share of the p² pairs used for training
     d_model=128,
     d_mlp=512,
@@ -88,7 +88,7 @@ or a predicate:
 from crypto_interp import runs
 
 pop = runs.query(experiment="003", d_model=24, d_mlp=[20, 32], seed=range(1, 11))
-wide = runs.query(p=127, d_mlp=lambda d: d >= 32)
+wide = runs.query(modulus=127, d_mlp=lambda d: d >= 32)
 pop.table()  # one row per run: config, latest epoch, excluded
 ```
 

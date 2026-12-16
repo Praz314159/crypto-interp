@@ -24,12 +24,12 @@ def project_back(W_E_values: torch.Tensor, basis: torch.Tensor, mask: torch.Tens
     """Project W_E onto the basis, keep only basis indices where mask is True, reconstruct.
 
     Args:
-        W_E_values: (d_model, p) tensor.
-        basis: (p, p) orthonormal basis where each ROW is a basis vector.
-        mask: (p,) boolean — True for basis indices to keep.
+        W_E_values: (d_model, V) tensor of the V value tokens' embeddings.
+        basis: (V, V) orthonormal basis where each ROW is a basis vector.
+        mask: (V,) boolean — True for basis indices to keep.
 
     Returns:
-        W_E_filtered of shape (d_model, p) — the reconstruction using only the kept basis rows.
+        W_E_filtered of shape (d_model, V) — the reconstruction using only the kept basis rows.
     """
     # coef[k, d] = sum_a basis[k, a] * W_E[d, a]
     coef = torch.einsum("kp,dp->kd", basis, W_E_values.to(basis.dtype))
@@ -61,21 +61,21 @@ def ablate_embedding(model, basis: torch.Tensor, keep_mask: torch.Tensor):
     is left untouched.
     """
     new_model = copy.deepcopy(model)
-    p = basis.shape[0]
+    V = basis.shape[0]
     with torch.no_grad():
         W_E = new_model.embed.W_E  # (d_model, vocab)
-        W_E_values = W_E[:, :p]
+        W_E_values = W_E[:, :V]
         W_E_new = project_back(W_E_values, basis, keep_mask)
-        W_E[:, :p] = W_E_new.to(W_E.dtype)
+        W_E[:, :V] = W_E_new.to(W_E.dtype)
     return new_model
 
 
 def ablate_character(
     W_E_values: torch.Tensor, basis: torch.Tensor, ci: CharIndex, k: int
 ) -> torch.Tensor:
-    """Gram-Schmidt-remove character ``k`` from ``W_E_values`` (d_model, p).
+    """Gram-Schmidt-remove character ``k`` from ``W_E_values`` (d_model, V).
 
-    Returns a new (d_model, p) double tensor with the projection onto each of
+    Returns a new (d_model, V) double tensor with the projection onto each of
     character k's basis rows subtracted. Equivalent to ``project_back`` with a
     keep-mask that is the complement of character k's rows.
     """
@@ -108,8 +108,7 @@ def essential_characters(
     from .interventions import ablate_char_w  # local import: interventions depends on ablate
     from .metrics import char_energy  # local import avoids import cycle
 
-    p = ds.p
-    W_val = model.embed.W_E.detach()[:, :p]
+    W_val = model.embed.W_E.detach()[:, : ds.modulus]
     ce = char_energy(W_val, basis, ci)
     base = evaluate_loss(model, ds)[1]
     base_log = np.log10(base)

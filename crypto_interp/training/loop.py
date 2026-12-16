@@ -163,14 +163,14 @@ def train(cfg: ExperimentConfig, run_dir: Path, callbacks: Sequence[TrainingCall
             "cause grokking-relevant loss spikes (see Nanda et al. appendix)."
         )
 
-    task = TaskSpec(task=cfg.task, p=cfg.p, frac_train=cfg.frac_train, seed=cfg.seed)
+    task = TaskSpec(task=cfg.task, modulus=cfg.modulus, frac_train=cfg.frac_train, seed=cfg.seed)
     ds = task.build()
     inputs = ds.inputs.to(device)
     labels = ds.labels.to(device)
     train_mask = ds.train_mask.to(device)
     test_mask = ds.test_mask.to(device)
     print(
-        f"task={ds.task}, p={ds.p}, total={len(ds.inputs)}, "
+        f"task={ds.task}, modulus={ds.modulus}, total={len(ds.inputs)}, "
         f"train={ds.n_train}, test={ds.n_test}, vocab={ds.vocab_size}"
     )
 

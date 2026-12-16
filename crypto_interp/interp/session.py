@@ -11,7 +11,7 @@ measures.
 
 Two lazy properties are built on first access and reused, so several queries
 against the same forward pass pay for it once: ``cache`` (an
-:class:`ActivationCache` over the full p² grid; ``cache.grid(name,
+:class:`ActivationCache` over the full V² grid; ``cache.grid(name,
 group=True)`` gives its view over the task's group) and ``logits_grid`` (logits
 over the n² group grid). See :mod:`crypto_interp.interp.grids` for the two grids.
 
@@ -63,7 +63,7 @@ class Session:
     @classmethod
     def from_run(cls, run, device: str = "cpu") -> "Session":
         """Load the latest checkpoint of ``run`` (a :class:`~crypto_interp.runs.Run` or a
-        run directory); build basis/char_index from ds.p."""
+        run directory), with the character basis of its task's group."""
         from .load import latest_checkpoint, load_run
 
         run_dir = getattr(run, "path", run)
@@ -74,7 +74,7 @@ class Session:
 
     @property
     def cache(self):
-        """Full ``p²``-grid :class:`ActivationCache` (one forward pass, reused)."""
+        """Full V²-grid :class:`ActivationCache` (one forward pass, reused)."""
         if self._cache is None:
             from .activations import cache_all
 
@@ -97,7 +97,7 @@ class Session:
         from .metrics import char_energy
 
         if W is None:
-            W = self.model.embed.W_E[:, : self.ds.p].detach()
+            W = self.model.embed.W_E[:, : self.ds.modulus].detach()
         return char_energy(W, self.basis, self.ci)
 
     def per_neuron_dominant_char(self) -> tuple[np.ndarray, np.ndarray]:
@@ -110,14 +110,14 @@ class Session:
                 self.model.blocks[0].mlp.W_out.detach(),
                 self.basis,
                 self.ci,
-                self.ds.p,
+                self.ds.modulus,
             )
         return self._dom
 
     def cluster_signal(self, k: int) -> Optional[np.ndarray]:
         """Reconstruct the (a, b) → χ_k(ab) signal from the χ_k neuron cluster.
 
-        Returns the (p-1, p-1) residual-stream signal aligned with the
+        Returns the (n, n) residual-stream signal aligned with the
         unembed's χ_k read direction, or None if no neurons dominate at k.
         """
         from .neurons import cluster_signal as _cs
@@ -128,7 +128,7 @@ class Session:
             return None
         cos_k = self.basis[self.ci.cos[k]]
         W_U = self.model.unembed.W_U.detach()
-        W_U_k = W_U[:, : self.ds.p].double() @ cos_k.double()
+        W_U_k = W_U[:, : self.ds.modulus].double() @ cos_k.double()
         W_U_k = W_U_k / (W_U_k.norm() + 1e-12)
         return _cs(self.model, self.ds, cluster, W_U_k)
 

@@ -79,7 +79,8 @@ def _runs_main(args) -> None:
 
     if args.runs_cmd == "ls":
         table = select(args).table()
-        cols = ["task", "p", "seed", "d_model", "d_mlp", "weight_decay", "latest_epoch", "excluded"]
+        cols = ["task", "modulus", "n", "seed", "d_model", "d_mlp", "weight_decay", "latest_epoch"]
+        cols += ["excluded"]
         print(table[[c for c in cols if c in table]].to_string() if len(table) else "no runs")
         print(f"\n{len(table)} runs")
     else:

@@ -26,9 +26,9 @@ import torch
 
 
 def full_grid_inputs(ds) -> torch.Tensor:
-    """All (a, b, '=') triples over the value tokens 0..p-1, lexicographic. Shape (p², 3)."""
-    p = ds.p
-    aa, bb = torch.meshgrid(torch.arange(p), torch.arange(p), indexing="ij")
+    """All (a, b, '=') triples over the V value tokens 0..V-1, lexicographic. Shape (V², 3)."""
+    V = ds.modulus
+    aa, bb = torch.meshgrid(torch.arange(V), torch.arange(V), indexing="ij")
     eq = torch.full_like(aa, ds.eq_token)
     return torch.stack([aa, bb, eq], dim=-1).reshape(-1, 3)
 
@@ -42,7 +42,7 @@ def group_mask(ds, mask: torch.Tensor) -> torch.Tensor:
     """A per-example mask of ``ds`` (e.g. ``ds.test_mask``) as an (n, n) bool grid
     over the group. Pairs the dataset lacks, or with a token outside the group, are False."""
     s = ds.structure
-    position = torch.full((ds.p,), -1, dtype=torch.long)
+    position = torch.full((ds.modulus,), -1, dtype=torch.long)
     position[torch.as_tensor(s.token_array)] = torch.arange(s.n)
     i, j = position[ds.inputs[:, 0]], position[ds.inputs[:, 1]]
     keep = mask.bool().cpu() & (i >= 0) & (j >= 0)
@@ -51,9 +51,9 @@ def group_mask(ds, mask: torch.Tensor) -> torch.Tensor:
     return out
 
 
-def as_full_grid(t: torch.Tensor, p: int) -> torch.Tensor:
-    """Reshape a flat full-grid tensor (p², ...) to (p, p, ...)."""
-    return einops.rearrange(t, "(a b) ... -> a b ...", a=p, b=p)
+def as_full_grid(t: torch.Tensor, n_values: int) -> torch.Tensor:
+    """Reshape a flat full-grid tensor (V², ...) to (V, V, ...) for V = ``n_values``."""
+    return einops.rearrange(t, "(a b) ... -> a b ...", a=n_values, b=n_values)
 
 
 def to_group(t: torch.Tensor, structure) -> torch.Tensor:

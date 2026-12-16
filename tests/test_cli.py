@@ -9,7 +9,7 @@ from crypto_interp.runs import discover
 
 CONFIG = """
 from crypto_interp.training import ExperimentConfig
-CONFIG = ExperimentConfig(task="mul", p=7, d_model=8, d_mlp=16, num_heads=2, d_head=4,
+CONFIG = ExperimentConfig(task="mul", modulus=7, d_model=8, d_mlp=16, num_heads=2, d_head=4,
                           num_epochs=12, save_every=5, log_every=1000)
 """
 

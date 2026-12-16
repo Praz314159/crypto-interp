@@ -65,7 +65,7 @@ class Run:
         from ..data import group_order
 
         task = self.task.to_dict()
-        n = group_order(task["task"], task["p"])
+        n = group_order(task["task"], task["modulus"])
         return {**self.train_config, **self.model_config, **task, "n": n}
 
     def checkpoints(self) -> list[Path]:
@@ -186,7 +186,8 @@ def query(
 
     ``experiment`` matches the experiment directory by prefix (``"003"`` selects
     ``003_dmodel_sweep_p113``). Field filters take a value, a collection of
-    allowed values, or a predicate: ``query(p=113, seed=range(1, 11), d_mlp=lambda d: d < 64)``.
+    allowed values, or a predicate:
+    ``query(modulus=113, seed=range(1, 11), d_mlp=lambda d: d < 64)``.
     """
     found = discover(root, include_excluded=include_excluded)
     if experiment is not None:

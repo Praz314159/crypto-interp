@@ -31,10 +31,10 @@ def test_group_mask_places_examples_by_coordinates():
 
 def test_a_mul_units_run_trains_and_measures(tmp_path):
     cfg = ExperimentConfig(
-        task="mul_units", p=11, d_model=8, d_mlp=16, num_heads=2, d_head=4,
+        task="mul_units", modulus=11, d_model=8, d_mlp=16, num_heads=2, d_head=4,
         num_epochs=20, save_every=10, log_every=1000, metrics_every=10,
     )  # fmt: skip
-    task = TaskSpec(cfg.task, cfg.p, cfg.frac_train, cfg.seed)
+    task = TaskSpec(cfg.task, cfg.modulus, cfg.frac_train, cfg.seed)
     train(cfg, tmp_path / "run", callbacks=[EmbeddingEnergyCallback.for_task(task, every=10)])
     assert (tmp_path / "run" / "metrics.pt").exists()
 

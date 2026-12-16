@@ -6,9 +6,9 @@ Two verbs:
   :class:`ActivationCache`. The TL-style "cache once, query many times"
   primitive.
 - :func:`cache_all` — convenience wrapper that runs the model on the full
-  ``p²`` grid of (a, b) value-token pairs from a :class:`Dataset` and adds
+  V² grid of (a, b) value-token pairs from a :class:`Dataset` and adds
   ``logits``, ``logits_final``, ``all_inputs`` to the cache. The cache's
-  ``p`` is set so ``cache.grid(name)`` works without a manual argument.
+  value-token count is set so ``cache.grid(name)`` works without a manual argument.
 
 ``reshape_pp`` and ``summary`` are retained as small helpers.
 """
@@ -45,26 +45,25 @@ def cache_all(model, ds: Dataset) -> ActivationCache:
 
     Convenience wrapper around :func:`run_with_cache` that:
 
-    - Builds the canonical ``p²`` lexicographic input grid for value tokens.
+    - Builds the canonical V² lexicographic input grid over the V value tokens.
     - Adds ``logits`` (full), ``logits_final`` (answer-token slice), and
       ``all_inputs`` to the cache.
-    - Sets the cache's ``p`` and structure so ``cache.grid(name)`` and
+    - Sets the cache's value-token count and structure so ``cache.grid(name)`` and
       ``cache.grid(name, group=True)`` work without args.
     """
-    p = ds.p
     all_inputs = full_grid_inputs(ds).to(next(model.parameters()).device)
     logits, cache = run_with_cache(model, all_inputs)
     cache._put("logits", logits)
     cache._put("logits_final", logits[:, -1, : ds.n_answer_tokens])
     cache._put("all_inputs", all_inputs)
-    cache._p = p
+    cache._n_values = ds.modulus
     cache._structure = ds.structure
     return cache
 
 
-def reshape_pp(tensor: torch.Tensor, p: int) -> torch.Tensor:
-    """Reshape a ``(p², ...)`` tensor to ``(p, p, ...)``; see :func:`grids.as_full_grid`."""
-    return as_full_grid(tensor, p)
+def reshape_pp(tensor: torch.Tensor, n_values: int) -> torch.Tensor:
+    """Reshape a ``(V², ...)`` tensor to ``(V, V, ...)``; see :func:`grids.as_full_grid`."""
+    return as_full_grid(tensor, n_values)
 
 
 def summary(cache) -> None:
