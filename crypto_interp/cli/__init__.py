@@ -9,6 +9,7 @@
     crypto-interp measure kernel_noise --experiment 003 --where d_mlp=20 --out table.csv
     crypto-interp figure  regimes --experiment 00 --where d_model=24 --out regimes.png
     crypto-interp figure  list
+    crypto-interp report  --experiment 008_population_v2 --out reports/008
 """
 
 from __future__ import annotations
@@ -100,6 +101,12 @@ def _status_main(args) -> None:
             print(f"  {row.tag}: {row.status} ({row.detail})")
 
 
+def _report_main(args) -> None:
+    from .report import report_main
+
+    report_main(args)
+
+
 def _runs_main(args) -> None:
     from ..runs import rebuild_manifest
 
@@ -185,6 +192,11 @@ def build_parser() -> argparse.ArgumentParser:
     f.add_argument("--title")
     f.add_argument("--dpi", type=int, default=130)
     f.set_defaults(func=_figure_main)
+    rp = sub.add_parser("report", help="tables and figures for a population across groups")
+    add_selection_args(rp)
+    rp.add_argument("--out", type=Path, required=True)
+    rp.add_argument("--dpi", type=int, default=130)
+    rp.set_defaults(func=_report_main)
     return ap
 
 
