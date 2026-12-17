@@ -39,8 +39,7 @@ POD="root@<pod-id>.runpod.io"   # adjust to the real host/port
 
 # 1. Bootstrap + launch: clones the repo, installs, and trains the SWEEP in a
 #    tmux session 'sweep', N_PARALLEL runs at a time:
-ssh "$POD" "SWEEP=spec_sweep.sh SWEEP_ARGS=008_population_v2 N_PARALLEL=8 bash -s" \
-    < infra/runpod/bootstrap.sh
+ssh "$POD" "SWEEP_ARGS=008_population_v2 N_PARALLEL=8 bash -s" < infra/runpod/bootstrap.sh
 
 # 2. Monitor. Each run's log prints the elapsed time every 1000 epochs; check
 #    the first runs' speed before trusting the whole sweep's ETA:
@@ -60,8 +59,9 @@ Rerunning step 1 on the same pod (after `tmux kill-session -t sweep`) trains
 only the runs that are still missing. To continue on a new pod, first upload the
 finished runs (`rsync` the other way) so they are skipped.
 
-Older sweeps have their own scripts: `trajectory_sweep.sh` (the default
-`SWEEP`; experiments 004 and 005) and `dlc_sweep.sh` (experiment 007).
+`spec_sweep.sh` is bootstrap's default `SWEEP`. Experiment 007 also has
+`dlc_sweep.sh` (`SWEEP=dlc_sweep.sh`), which can train only some seeds, for a
+benchmark.
 
 ## Cost expectations
 

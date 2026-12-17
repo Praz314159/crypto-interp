@@ -6,8 +6,7 @@
 #     infra/runpod/spec_sweep.sh JOBS EXPERIMENT      # DEVICE=cuda on a GPU pod
 #
 # From your machine, through bootstrap.sh:
-#     ssh "$POD" "SWEEP=spec_sweep.sh SWEEP_ARGS=008_population_v2 N_PARALLEL=8 bash -s" \
-#         < infra/runpod/bootstrap.sh
+#     ssh "$POD" "SWEEP_ARGS=008_population_v2 N_PARALLEL=8 bash -s" < infra/runpod/bootstrap.sh
 set -euo pipefail
 JOBS="${1:?usage: spec_sweep.sh JOBS EXPERIMENT}"
 EXPERIMENT="${2:?usage: spec_sweep.sh JOBS EXPERIMENT}"

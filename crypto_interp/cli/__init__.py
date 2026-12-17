@@ -3,9 +3,10 @@
 ::
 
     crypto-interp train   --experiment 003_dmodel_sweep_p113 --seed 3 --set d_mlp=20
-    crypto-interp sweep   --experiment 004_p127 --seeds 1..20 --set d_model=24 --grid d_mlp=32,128
+    crypto-interp sweep   --experiment 003_dmodel_sweep_p113 --seeds 1..20 --grid d_mlp=20,32
+    crypto-interp sweep   --experiment 008_population_v2          # its declared SWEEP
     crypto-interp runs ls --experiment 003
-    crypto-interp runs status --experiment 008_population
+    crypto-interp runs status --experiment 008_population_v2
     crypto-interp measure kernel_noise --experiment 003 --where d_mlp=20 --out table.csv
     crypto-interp figure  regimes --experiment 00 --where d_model=24 --out regimes.png
     crypto-interp figure  list
