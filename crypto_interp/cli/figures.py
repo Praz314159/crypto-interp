@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from .. import measures as M
-from ..figures import characters, clock, errors, kernel, noise, populations, theory
+from ..figures import characters, clock, errors, groups, kernel, noise, populations, theory
 
 RECIPES: dict[str, tuple[str, Callable]] = {}
 
@@ -89,6 +89,56 @@ def _error_population(pop, args):
     return errors.population(
         {r.name: M.errors.at(r.latest()) for r in pop}, {r.name: regimes[r.id] for r in pop}
     )
+
+
+# ---- across cyclic groups (population v2) -------------------------------
+
+
+def _group_tables(pop):
+    from ..measures import groups as G
+
+    runs = G.run_table(pop)
+    return runs, G.cell_table(runs)
+
+
+@recipe("groups-capacity", "per group: grokked fraction over width and weight decay")
+def _groups_capacity(pop, args):
+    return groups.capacity_map(_group_tables(pop)[1])
+
+
+@recipe("groups-size", "capacity boundary against group order, for prime orders")
+def _groups_size(pop, args):
+    from ..measures.groups import capacity
+
+    return groups.size_arm(capacity(_group_tables(pop)[1]))
+
+
+@recipe("groups-doubling", "even characters and the order-2 character in K, vs chance")
+def _groups_doubling(pop, args):
+    return groups.doubling(_group_tables(pop)[0])
+
+
+@recipe("groups-helpers", "helper multipliers (x2, x3, x5) by group")
+def _groups_helpers(pop, args):
+    return groups.helper_multipliers(_group_tables(pop)[0])
+
+
+@recipe("groups-crt", "CRT-failure rate vs the random-K rate, by group")
+def _groups_crt(pop, args):
+    return groups.crt(_group_tables(pop)[0])
+
+
+@recipe("groups-bridge", "mul_units mod p beside add mod p - 1")
+def _groups_bridge(pop, args):
+    return groups.bridge(_group_tables(pop)[0])
+
+
+@recipe("groups-spikes", "share of solved runs that later spike, by group")
+def _groups_spikes(pop, args):
+    return groups.spikes(_group_tables(pop)[0])
+
+
+GROUP_RECIPES = [name for name in RECIPES if name.startswith("groups-")]
 
 
 # ---- one run ------------------------------------------------------------

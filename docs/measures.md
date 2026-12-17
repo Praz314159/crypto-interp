@@ -251,3 +251,31 @@ From the per-character embedding energy recorded during training
   characters', first exceeds `ratio` (default 1.5) times its initial value;
 - `commit_epoch`: after which the top |K| characters always include K;
 - `cliff_epoch`: as in `grok_status`.
+
+## Across a population of groups
+
+`crypto_interp.measures.groups` turns a population spread over cyclic groups
+(experiment 008) into tables, each statistic beside its chance baseline.
+`run_table(pop)` has one row per run: config, regime, K, helpers, grok status
+and spikes, plus
+
+| column | |
+|---|---|
+| `group`, `nu2` | the task and modulus (`add105`, `mul_units113`), and the exponent of 2 in n |
+| `learned` | the run learned a K (its regime is not `intermediate`); the statistics below are for these runs |
+| `even_share`, `even_chance` | the share of even k in K, and its expectation for a random K |
+| `has_order2`, `order2_chance` | whether the order-2 character k = n/2 is in K (even n only), and the chance of that |
+| `crt_fail`, `crt_chance` | a CRT failure, and the probability of one for a random K of the same size (`random_k_crt_rate`, exact by inclusion–exclusion over the primes dividing n) |
+| `spiked` | a solved run that later spiked (`loss_spikes`) |
+
+`cell_table` aggregates the seeds of each (group, width, weight decay) cell
+and marks the cells whose seeds reached different regimes; `capacity` gives
+each group's narrowest width at which two thirds of the seeds grok; and
+`round2_cells` lists the mixed cells, ready for `Sweep.cells`.
+`crypto-interp report` writes all of it, with one figure per question
+(`figure groups-capacity`, `groups-size`, `groups-doubling`, `groups-helpers`,
+`groups-crt`, `groups-bridge`, `groups-spikes`):
+
+```bash no-run
+crypto-interp report --experiment 008_population_v2 --out reports/008
+```
