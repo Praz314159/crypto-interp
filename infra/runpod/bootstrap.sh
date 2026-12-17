@@ -1,24 +1,23 @@
 #!/usr/bin/env bash
 # Pod-side setup: clone the repo, install, and launch a sweep script in a
-# detached tmux session. Run this once on a fresh RunPod GPU pod:
+# detached tmux session. From your machine, for experiment 008:
 #
-#     curl -fsSL https://raw.githubusercontent.com/Praz314159/crypto-interp/main/infra/runpod/bootstrap.sh | bash
+#     ssh "$POD" "SWEEP_ARGS=008_population_v2 N_PARALLEL=8 bash -s" < infra/runpod/bootstrap.sh
 #
-# or copy it over and run it. Idempotent: re-running attaches to the
-# existing sweep if one is already going.
+# Idempotent: re-running attaches to the existing sweep if one is already going.
 #
 # Env overrides:
 #     REPO_URL    git URL to clone        (default: the public repo)
 #     WORKDIR     where to clone          (default: /workspace)
 #     N_PARALLEL  concurrent training processes sharing the GPU (default: 4)
-#     SWEEP       sweep script under infra/runpod/ (default: trajectory_sweep.sh)
-#     SWEEP_ARGS  extra arguments for it, after N_PARALLEL (e.g. a seed range)
+#     SWEEP       sweep script under infra/runpod/ (default: spec_sweep.sh)
+#     SWEEP_ARGS  arguments for it after N_PARALLEL; for spec_sweep.sh, the experiment
 set -euo pipefail
 
 REPO_URL="${REPO_URL:-https://github.com/Praz314159/crypto-interp.git}"
 WORKDIR="${WORKDIR:-/workspace}"
 N_PARALLEL="${N_PARALLEL:-4}"
-SWEEP="${SWEEP:-trajectory_sweep.sh}"
+SWEEP="${SWEEP:-spec_sweep.sh}"
 SWEEP_ARGS="${SWEEP_ARGS:-}"
 
 command -v tmux >/dev/null || apt-get install -y -q tmux

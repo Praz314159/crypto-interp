@@ -1,13 +1,15 @@
-"""Experiment 003: model-width sweeps for multiplication mod 113.
+"""Experiment 003: multiplication mod 113 at Nanda et al.'s hyperparameters,
+the base config for width sweeps.
 
-Baseline values mirror experiment 001. Runs override d_model (and d_mlp,
-weight_decay, seed) per run, e.g.:
+The reference model in tests/fixtures/ was trained from this config, and the
+docs use it for their examples:
 
-    crypto-interp sweep --experiment 003_dmodel_sweep_p113 --seeds 1..21 \
-        --set d_model=24 --set d_mlp=20 --set weight_decay=2
+    crypto-interp train --experiment 003_dmodel_sweep_p113 --seed 1 \
+        --set d_model=24 --set d_mlp=32 --num-epochs 10000
 
-Keeping the variants under one experiment id gives them one runs/ tree;
-the run index selects among them by config.
+Runs override d_model, d_mlp, weight_decay and the seed. The populations
+trained from it before 2026-12 are retired (their provenance could not be
+trusted); population v2 (experiment 008) replaces them.
 """
 
 from crypto_interp.training import ExperimentConfig
