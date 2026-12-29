@@ -22,11 +22,42 @@ from __future__ import annotations
 
 import math
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 from functools import cached_property
+from typing import Protocol, runtime_checkable
 
 import numpy as np
 import torch
+
+
+def is_prime(n: int) -> bool:
+    """Deterministic trial-division primality test for small/medium moduli."""
+    if n < 2:
+        return False
+    if n % 2 == 0:
+        return n == 2
+    d = 3
+    while d * d <= n:
+        if n % d == 0:
+            return False
+        d += 2
+    return True
+
+
+@runtime_checkable
+class AlgebraicStructure(Protocol):
+    """Common contract for the algebraic object a task computes over."""
+
+    @property
+    def kind(self) -> str: ...
+
+    @property
+    def name(self) -> str: ...
+
+    @property
+    def n_values(self) -> int: ...
+
 
 # ---------- discrete logarithms in (Z/p)* ----------
 
@@ -129,6 +160,14 @@ class CyclicStructure:
     coords: tuple[int, ...]
     op: str  # "+" or "×", for labels
     generator: int | None = None
+
+    @property
+    def kind(self) -> str:
+        return "cyclic"
+
+    @property
+    def name(self) -> str:
+        return f"(Z/{self.n_values})*" if self.op == "×" else f"Z/{self.n}"
 
     @classmethod
     def additive(cls, n: int) -> CyclicStructure:
@@ -257,3 +296,137 @@ class CyclicStructure:
             freqs=sorted(by_char),
         )
         return basis.double(), ci
+
+
+@dataclass(frozen=True)
+class FieldStructure:
+    """A finite prime field F_p carrying both its additive group Z/p and its
+    multiplicative group (Z/p)* on the same value tokens ``0..p-1``."""
+
+    p: int
+    additive: CyclicStructure
+    multiplicative: CyclicStructure
+
+    @property
+    def kind(self) -> str:
+        return "field"
+
+    @property
+    def name(self) -> str:
+        return f"F_{self.p}"
+
+    @property
+    def n_values(self) -> int:
+        return self.p
+
+    @classmethod
+    def of(cls, p: int) -> FieldStructure:
+        if not is_prime(p):
+            raise ValueError(f"FieldStructure requires a prime modulus, got {p}")
+        return cls(
+            p=p,
+            additive=CyclicStructure.additive(p),
+            multiplicative=CyclicStructure.multiplicative(p),
+        )
+
+    def additive_basis(self, device: str = "cpu") -> tuple[torch.Tensor, CharIndex]:
+        """Character basis of the additive group (F_p, +)."""
+        return self.additive.char_basis(device=device)
+
+    def multiplicative_basis(self, device: str = "cpu") -> tuple[torch.Tensor, CharIndex]:
+        """Character basis of the multiplicative group (F_p*, ×) plus delta_0."""
+        return self.multiplicative.char_basis(device=device)
+
+
+@dataclass(frozen=True)
+class VariableModulusStructure:
+    """A family of cyclic operations over varying moduli ``m in moduli``.
+
+    Value tokens cover ``0..max_modulus`` (allowing every modulus token ``m``
+    to share the integer coordinate space with residues ``0..m-1``).
+    ``train_moduli`` and ``test_moduli`` partition or overlap according to
+    whether zero-shot held-out moduli are configured.
+    """
+
+    moduli: tuple[int, ...]
+    train_moduli: tuple[int, ...]
+    test_moduli: tuple[int, ...]
+    max_modulus: int
+    op: str  # "+" or "×"
+
+    @property
+    def kind(self) -> str:
+        return "variable_modulus"
+
+    @property
+    def name(self) -> str:
+        return f"Z/m ({self.op}, m in {min(self.moduli)}..{max(self.moduli)})"
+
+    @property
+    def n_values(self) -> int:
+        return self.max_modulus + 1
+
+    @property
+    def holdout_moduli(self) -> tuple[int, ...]:
+        train_set = set(self.train_moduli)
+        return tuple(m for m in self.test_moduli if m not in train_set)
+
+    def structure_for(self, m: int) -> CyclicStructure:
+        """The single-modulus :class:`CyclicStructure` for a specific modulus ``m``."""
+        if self.op == "+":
+            return CyclicStructure.additive(m)
+        return CyclicStructure.multiplicative(m)
+
+    def integer_fourier_basis(self, device: str = "cpu") -> tuple[torch.Tensor, list[str]]:
+        """Orthonormal Fourier basis on the shared integer token range ``0..max_modulus``."""
+        return additive_fourier_basis(self.n_values, device=device)
+
+    def vernier_basis(
+        self,
+        period: float,
+        harmonics: Sequence[int] = (1,),
+        device: str = "cpu",
+    ) -> torch.Tensor:
+        """Real harmonic probe matrix ``(2 * len(harmonics), n_values)`` at arbitrary
+        real period ``period`` (e.g. for analyzing Vernier corkscrew helices)."""
+        if period <= 0:
+            raise ValueError(f"period must be positive, got {period}")
+        x = torch.arange(self.n_values, device=device, dtype=torch.float64)
+        rows = []
+        for k in harmonics:
+            ang = 2.0 * math.pi * k * x / period
+            c, s = torch.cos(ang), torch.sin(ang)
+            rows.append(c / (c.norm() + 1e-12))
+            rows.append(s / (s.norm() + 1e-12))
+        return torch.stack(rows, dim=0)
+
+
+@dataclass(frozen=True)
+class ModuleStructure:
+    """Linear / LWE structure over the free module Z_q^dim with secret ``s`` and noise ``sigma``."""
+
+    q: int
+    dim: int
+    secret: tuple[int, ...]
+    sigma: float = 0.0
+    noise_mode: str = "quenched"
+
+    @property
+    def kind(self) -> str:
+        return "module"
+
+    @property
+    def name(self) -> str:
+        return f"Z_{self.q}^{self.dim}"
+
+    @property
+    def n_values(self) -> int:
+        return self.q
+
+    @property
+    def hamming_weight(self) -> int:
+        return sum(1 for x in self.secret if x % self.q != 0)
+
+    def scalar_group(self) -> CyclicStructure:
+        """Additive group Z/q of each coordinate and output scalar."""
+        return CyclicStructure.additive(self.q)
