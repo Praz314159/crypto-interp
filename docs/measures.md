@@ -279,3 +279,65 @@ each group's narrowest width at which two thirds of the seeds grok; and
 ```bash no-run
 crypto-interp report --experiment 008_population_v2 --out reports/008
 ```
+
+## Multi-modulus, bridges, and LWE
+
+These measures do not assume a single cyclic group (`require_basis=False`), so
+they work directly on `fma`, `var_add`, `var_mul`, and `lwe` checkpoints (and
+`vernier_helix` works on any task).
+
+### `vernier_helix`
+
+Fits a continuous real-period harmonic spectrum and 3-D cylindrical corkscrew
+`(cos(2πx/T*), sin(2πx/T*), x)` to the centered value-token embedding `W_E`,
+alongside small-modulus ANOVA R² for spontaneous Residue Number System (RNS)
+periodicity (`mod 2..7`).
+
+| field | |
+|---|---|
+| `dominant_period`, `dominant_r2` | real period `T*` maximizing 2-D harmonic R² on `W_E`, and its R² |
+| `helix_r2`, `linear_r2`, `broadband_floor` | 3-D helix R², linear spine R², and residual off-helix variance share (`1 − helix_r2`) |
+| `pc12_var`, `pc123_var`, `effective_rank` | PCA variance capture and participation ratio of `W_E` |
+| `rns_moduli`, `top_rns_modulus`, `top_rns_r2` | strongest small-modulus congruence grouping (`x mod m`) |
+| `periods`, `period_r2`, `rns_r2`, `off_plane_norm`, `pca_var_ratio` | arrays |
+
+### `varmod_accuracy`
+
+Per-modulus exact and circular ±1/±2 accuracy for `var_add` and `var_mul`
+(`VariableModulusStructure`), separating seen-modulus test accuracy from
+zero-shot generalization on `holdout_moduli`.
+
+| field | |
+|---|---|
+| `train_acc`, `seen_test_acc` | exact accuracy on training pairs and test pairs of seen moduli |
+| `holdout_acc`, `holdout_within_1`, `holdout_within_2` | zero-shot accuracy on held-out moduli (exact and circular ±1 / ±2; `None` if no holdout) |
+| `moduli`, `holdout_moduli` | moduli present and moduli held out |
+| `acc_by_modulus`, `within1_by_modulus`, `within2_by_modulus`, `is_holdout` | arrays |
+
+### `voronoi_bridge`
+
+Routing and basis-translation diagnostics for an inter-block `Bridge` layer
+(such as `SoftmaxKVBridge`). On fixed-field `fma` (`FieldStructure`), also
+measures how purely Voronoi slots isolate the intermediate product `a·b mod p`.
+
+| field | |
+|---|---|
+| `n_slots`, `active_slots`, `active_fraction` | total slots and slots that win argmax routing for at least one input |
+| `mean_entropy`, `normalized_entropy`, `mean_max_weight`, `effective_slots` | Voronoi sharpness and slot utilization perplexity |
+| `product_purity`, `product_nmi` | on `fma`: weighted modal purity and normalized mutual information w.r.t. `a·b mod p` (`None` otherwise) |
+| `slot_usage`, `mean_slot_weight` | arrays |
+
+### `lwe_recovery`
+
+Accuracy breakdown, batched SALSA differential secret-recovery attack
+(`f(a + e_j) − f(a) mod q`), and white-box `W_E` secret-frequency spectral
+alignment for `lwe` (`ModuleStructure`).
+
+| field | |
+|---|---|
+| `train_acc`, `test_acc`, `test_noiseless_acc` | noisy train/test accuracy and denoised accuracy against `<a, s> mod q` |
+| `test_within_1`, `test_within_2` | circular modular ±1 / ±2 test accuracy against `<a, s> mod q` |
+| `secret_recovered`, `coord_accuracy`, `support_recall`, `mean_confidence` | SALSA differential attack outcome and probe vote confidence |
+| `true_secret`, `recovered_secret` | ground-truth and recovered secret vectors in `Z_q^n` |
+| `we_top_freq`, `we_top_freq_share`, `we_secret_freq_share` | `W_E` spectral alignment with folded nonzero secret frequencies |
+| `coord_confidence`, `diff_hist`, `we_spectrum` | arrays |

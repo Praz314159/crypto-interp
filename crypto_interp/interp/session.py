@@ -35,7 +35,14 @@ import torch
 
 class Session:
     def __init__(
-        self, model, ds, task: Optional[str] = None, basis: Optional[torch.Tensor] = None, ci=None
+        self,
+        model,
+        ds,
+        task: Optional[str] = None,
+        basis: Optional[torch.Tensor] = None,
+        ci=None,
+        *,
+        require_basis: bool = True,
     ):
         self.model = model
         self.ds = ds
@@ -43,16 +50,17 @@ class Session:
         if basis is None or ci is None:
             # The default is the character basis of a cyclic group. Non-cyclic tasks
             # (e.g. prime fields with two incompatible bases, variable-modulus tasks,
-            # or LWE modules) have no single canonical character basis: refuse unless
-            # the caller passes basis= and ci= explicitly.
+            # or LWE modules) have no single canonical character basis: refuse when
+            # require_basis=True unless the caller passes basis= and ci= explicitly.
             from ..data import GROUP_TASKS, CyclicStructure
 
-            if not isinstance(getattr(ds, "structure", None), CyclicStructure):
+            if isinstance(getattr(ds, "structure", None), CyclicStructure):
+                basis, ci = ds.structure.char_basis()
+            elif require_basis:
                 raise ValueError(
                     f"Session has no default basis for task {self.task!r} "
                     f"(only the group tasks {sorted(GROUP_TASKS)}); pass basis= and ci= explicitly"
                 )
-            basis, ci = ds.structure.char_basis()
         self.basis = basis
         self.ci = ci
         self._cache = None
@@ -62,14 +70,14 @@ class Session:
     # ---------- constructors ----------
 
     @classmethod
-    def from_run(cls, run, device: str = "cpu") -> "Session":
+    def from_run(cls, run, device: str = "cpu", *, require_basis: bool = True) -> "Session":
         """Load the latest checkpoint of ``run`` (a :class:`~crypto_interp.runs.Run` or a
         run directory), with the character basis of its task's group."""
         from .load import latest_checkpoint, load_run
 
         run_dir = getattr(run, "path", run)
         model, ds, _ = load_run(latest_checkpoint(run_dir), device=device)
-        return cls(model, ds)
+        return cls(model, ds, require_basis=require_basis)
 
     # ---------- lazy properties ----------
 

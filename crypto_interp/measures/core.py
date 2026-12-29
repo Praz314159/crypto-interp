@@ -38,7 +38,7 @@ from .store import Store
 REGISTRY: dict[str, Measure | RunMeasure] = {}
 
 # Config fields that describe logging or bookkeeping rather than the run.
-_TABLE_SKIP = {"notes", "device", "log_every", "save_every", "metrics_every"}
+_TABLE_SKIP = {"notes", "device", "log_every", "save_every", "eval_every", "metrics_every"}
 
 
 @dataclass(frozen=True)
@@ -47,6 +47,34 @@ class Measure:
     version: int
     fn: Callable[..., Any]
     result_type: type
+    require_basis: bool = True
+    structure_kinds: tuple[str, ...] | None = None
+    requires_bridge: bool = False
+
+    def applies(self, target) -> bool:
+        """Whether this measure is defined for ``target`` (a :class:`Run` or :class:`Session`)."""
+        kinds = self.structure_kinds
+        if kinds is None and self.require_basis:
+            kinds = ("cyclic",)
+        if isinstance(target, Run):
+            if self.requires_bridge and target.model_config.get("bridge_type") is None:
+                return False
+            if kinds is not None:
+                try:
+                    kind = target.task.structure().kind
+                except ValueError:
+                    return False
+                if kind not in kinds:
+                    return False
+            return True
+        # Session
+        if self.requires_bridge and getattr(target.model, "bridge", None) is None:
+            return False
+        if kinds is not None:
+            struct = getattr(target.ds, "structure", None)
+            if struct is None or getattr(struct, "kind", None) not in kinds:
+                return False
+        return True
 
     def __call__(self, session, **params):
         return self.fn(session, **params)
@@ -59,7 +87,7 @@ class Measure:
             hit = store.get(self, checkpoint, params)
             if hit is not None:
                 return hit
-        result = self(_session(checkpoint), **params)
+        result = self(_session(checkpoint, require_basis=self.require_basis), **params)
         if cache:
             store.put(self, checkpoint, params, result)
         return result
@@ -102,6 +130,10 @@ class RunMeasure:
     fn: Callable[..., Any]
     result_type: type
 
+    def applies(self, target) -> bool:
+        """Run measures inspect training history and apply to any run."""
+        return True
+
     def __call__(self, run: Run | str | Path, **params):
         return self.fn(run if isinstance(run, Run) else Run.open(run), **params)
 
@@ -136,13 +168,28 @@ def run_measure(name: str, version: int) -> Callable[[Callable], RunMeasure]:
     return wrap
 
 
-def measure(name: str, version: int) -> Callable[[Callable], Measure]:
+def measure(
+    name: str,
+    version: int,
+    *,
+    require_basis: bool = True,
+    structure_kinds: tuple[str, ...] | None = None,
+    requires_bridge: bool = False,
+) -> Callable[[Callable], Measure]:
     """Register ``fn(session, **params) -> dataclass`` as a measure."""
 
     def wrap(fn: Callable) -> Measure:
         if name in REGISTRY:
             raise ValueError(f"measure {name!r} is already registered")
-        m = Measure(name, version, fn, _return_type(fn))
+        m = Measure(
+            name,
+            version,
+            fn,
+            _return_type(fn),
+            require_basis=require_basis,
+            structure_kinds=structure_kinds,
+            requires_bridge=requires_bridge,
+        )
         REGISTRY[name] = m
         return m
 
@@ -172,12 +219,12 @@ def scalar_fields(result) -> dict:
     return out
 
 
-def _session(checkpoint: Path):
+def _session(checkpoint: Path, *, require_basis: bool = True):
     from ..interp import Session
     from ..interp.load import load_run
 
     model, ds, _ = load_run(checkpoint)
-    return Session(model, ds)
+    return Session(model, ds, require_basis=require_basis)
 
 
 def _runs(target) -> list[Run]:
