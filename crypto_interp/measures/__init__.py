@@ -12,6 +12,7 @@
 See :mod:`crypto_interp.measures.core` for the framework.
 """
 
+from .bridge import VoronoiBridge, voronoi_bridge
 from .characters import (
     CharAblation,
     EnergySupport,
@@ -44,7 +45,10 @@ from .dynamics import (
 )
 from .errors import ErrorProfile, errors
 from .kernel import REGIMES, KernelNoise, kernel_noise
+from .lwe import LWERecovery, lwe_recovery
 from .noise import NOISE_CLASSES, NoiseModes, noise_modes
+from .varmod import VarModAccuracy, varmod_accuracy
+from .vernier import VernierHelix, vernier_helix
 
 __all__ = [
     "run_measure",
@@ -73,14 +77,22 @@ __all__ = [
     "ClockResiduals",
     "ErrorProfile",
     "KernelNoise",
+    "LWERecovery",
     "Measure",
     "NoiseModes",
+    "VarModAccuracy",
+    "VernierHelix",
+    "VoronoiBridge",
     "clock_defect",
     "clock_repair",
     "clock_residuals",
     "errors",
     "kernel_noise",
+    "lwe_recovery",
     "measure",
     "noise_modes",
     "token_table",
+    "varmod_accuracy",
+    "vernier_helix",
+    "voronoi_bridge",
 ]

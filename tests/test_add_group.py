@@ -32,7 +32,7 @@ def test_every_measure_runs_on_add(add_run):
     S = Session.from_run(add_run)
     assert S.ci.n == 12 and S.logits_grid.shape[:2] == (12, 12)
     for name, m in measures.REGISTRY.items():
-        if name.startswith("_"):
+        if name.startswith("_") or not m.applies(add_run):
             continue
         r = m(add_run) if isinstance(m, measures.RunMeasure) else m.at(add_run.latest())
         assert r is not None, name
