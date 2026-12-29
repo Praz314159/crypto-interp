@@ -42,6 +42,7 @@ class Checkpoint:
     model_state: dict
     optimizer_state: dict | None = None
     scheduler_state: dict | None = None
+    rng_state: torch.Tensor | None = None
     train_losses: list[float] = field(default_factory=list)
     test_losses: list[float] = field(default_factory=list)
     #: Schema of the file this was read from (writing always uses SCHEMA_VERSION).
@@ -63,6 +64,7 @@ class Checkpoint:
             "model_state": self.model_state,
             "optimizer_state": self.optimizer_state,
             "scheduler_state": self.scheduler_state,
+            "rng_state": self.rng_state,
             "train_losses": list(self.train_losses),
             "test_losses": list(self.test_losses),
         }
@@ -102,6 +104,9 @@ def modern_config(config: dict) -> dict:
 def from_dict(raw: dict, v1_defaults: dict | None = None) -> Checkpoint:
     version = raw.get("schema_version", 1)
     if version == 2:
+        rng_state = raw.get("rng_state")
+        if rng_state is not None:
+            rng_state = rng_state.to(device="cpu", dtype=torch.uint8)
         return Checkpoint(
             epoch=raw["epoch"],
             task=TaskSpec.from_dict(raw["task"]),
@@ -110,6 +115,7 @@ def from_dict(raw: dict, v1_defaults: dict | None = None) -> Checkpoint:
             model_state=raw["model_state"],
             optimizer_state=raw.get("optimizer_state"),
             scheduler_state=raw.get("scheduler_state"),
+            rng_state=rng_state,
             train_losses=list(raw.get("train_losses", [])),
             test_losses=list(raw.get("test_losses", [])),
             source_schema=2,

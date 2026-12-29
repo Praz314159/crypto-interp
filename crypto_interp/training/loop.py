@@ -10,11 +10,12 @@ and :func:`train_step` takes one full-batch step on :class:`TrainingData`.
 from __future__ import annotations
 
 import datetime
+import math
 import socket
 import subprocess
 import time
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
@@ -78,7 +79,7 @@ def cross_entropy_high_precision(
 
 
 def _loss_fn(model, inputs, labels, n_answer_tokens, use_float64):
-    logits = model(inputs)[:, -1, :n_answer_tokens]
+    logits = model(inputs, last_token_only=True)[:, -1, :n_answer_tokens]
     return cross_entropy_high_precision(logits, labels, use_float64)
 
 
@@ -97,6 +98,7 @@ def pick_device(arg: str) -> torch.device:
 _RESUME_OVERRIDE_KEYS = (
     "log_every",
     "save_every",
+    "eval_every",
     "metrics_every",
     "early_stop_loss",
     "early_stop_patience",
@@ -127,6 +129,8 @@ def _save_checkpoint(
     test_losses,
     task: TaskSpec,
     train_config: dict,
+    *,
+    rng_state: torch.Tensor | None = None,
 ) -> None:
     ckpt = Checkpoint(
         epoch=epoch,
@@ -136,6 +140,7 @@ def _save_checkpoint(
         model_state=model.state_dict(),
         optimizer_state=optimizer.state_dict(),
         scheduler_state=scheduler.state_dict(),
+        rng_state=rng_state,
         train_losses=train_losses,
         test_losses=test_losses,
     )
@@ -147,13 +152,59 @@ def _save_checkpoint(
 
 @dataclass
 class TrainingData:
-    """A dataset's tensors on the training device."""
+    """A dataset's tensors on the training device.
+
+    Train/test splits are sliced lazily and cached by tensor identity and
+    in-place version so repeated steps avoid per-step boolean-mask allocation
+    while staying safe if a caller reassigns or mutates ``inputs`` / ``labels``.
+    """
 
     inputs: torch.Tensor
     labels: torch.Tensor
     train_mask: torch.Tensor
     test_mask: torch.Tensor
     n_answer_tokens: int
+    _cache_key: tuple[int, ...] | None = field(default=None, init=False, repr=False, compare=False)
+    _train_split: tuple[torch.Tensor, torch.Tensor] | None = field(
+        default=None, init=False, repr=False, compare=False
+    )
+    _test_split: tuple[torch.Tensor, torch.Tensor] | None = field(
+        default=None, init=False, repr=False, compare=False
+    )
+
+    def _ensure_splits(self) -> None:
+        key = (
+            id(self.inputs),
+            self.inputs._version,
+            id(self.labels),
+            self.labels._version,
+            id(self.train_mask),
+            self.train_mask._version,
+            id(self.test_mask),
+            self.test_mask._version,
+        )
+        if self._cache_key != key:
+            self._train_split = (
+                self.inputs[self.train_mask].contiguous(),
+                self.labels[self.train_mask].contiguous(),
+            )
+            self._test_split = (
+                self.inputs[self.test_mask].contiguous(),
+                self.labels[self.test_mask].contiguous(),
+            )
+            self._cache_key = key
+
+    def train_tensors(self) -> tuple[torch.Tensor, torch.Tensor]:
+        """Pre-sliced ``(x_train, y_train)`` tensors on the training device."""
+        self._ensure_splits()
+        assert self._train_split is not None
+        return self._train_split
+
+    def test_tensors(self) -> tuple[torch.Tensor, torch.Tensor]:
+        """Pre-sliced ``(x_test, y_test)`` tensors on the training device."""
+        self._ensure_splits()
+        assert self._test_split is not None
+        return self._test_split
 
     @classmethod
     def of(cls, ds, device) -> TrainingData:
@@ -167,35 +218,77 @@ class TrainingData:
 
 
 def make_optimizer(model, train_config: dict):
-    """``(optimizer, scheduler)``: AdamW with linear warmup, from a training config
-    (an :class:`ExperimentConfig` as a dict, or a checkpoint's ``train_config``)."""
+    """``(optimizer, scheduler)``: AdamW with linear warmup and optional cosine
+    decay, from a training config (an :class:`ExperimentConfig` as a dict, or
+    a checkpoint's ``train_config``)."""
     optimizer = optim.AdamW(
         model.parameters(),
         lr=train_config["lr"],
         weight_decay=train_config["weight_decay"],
         betas=(train_config.get("beta1", 0.9), train_config.get("beta2", 0.98)),
     )
-    warmup = max(train_config.get("warmup_steps", 10), 1)
-    scheduler = optim.lr_scheduler.LambdaLR(optimizer, lambda s: min(s / warmup, 1.0))
+    warmup = max(int(train_config.get("warmup_steps", 10)), 1)
+    schedule = train_config.get("lr_schedule", "constant")
+    if schedule == "constant":
+
+        def lr_fn(s: int) -> float:
+            return min(s / warmup, 1.0)
+
+    elif schedule == "cosine":
+        total = max(int(train_config.get("num_epochs", 1)), warmup + 1)
+        min_ratio = float(train_config.get("lr_min_ratio", 0.1))
+
+        def lr_fn(s: int) -> float:
+            if s < warmup:
+                return s / warmup
+            progress = min((s - warmup) / (total - warmup), 1.0)
+            return min_ratio + 0.5 * (1.0 - min_ratio) * (1.0 + math.cos(math.pi * progress))
+
+    else:
+        raise ValueError(f"Unknown lr_schedule {schedule!r}; expected 'constant' or 'cosine'")
+    scheduler = optim.lr_scheduler.LambdaLR(optimizer, lr_fn)
     return optimizer, scheduler
 
 
-def train_step(model, optimizer, scheduler, data: TrainingData, use_float64: bool = True):
-    """One full-batch step. Returns ``(train_loss, test_loss)`` before the step."""
-    train_loss = _loss_fn(
-        model, data.inputs[data.train_mask], data.labels[data.train_mask],
-        data.n_answer_tokens, use_float64,
-    )  # fmt: skip
-    with torch.no_grad():
-        test_loss = _loss_fn(
-            model, data.inputs[data.test_mask], data.labels[data.test_mask],
-            data.n_answer_tokens, use_float64,
-        )  # fmt: skip
+def train_step(
+    model,
+    optimizer,
+    scheduler,
+    data: TrainingData,
+    use_float64: bool = True,
+    *,
+    batch_size: int = 0,
+    generator: torch.Generator | None = None,
+    compute_test: bool = True,
+):
+    """One training step (full-batch when ``batch_size <= 0``, else minibatch).
+
+    Returns ``(train_loss, test_loss)`` evaluated before the step; ``test_loss``
+    is ``None`` when ``compute_test=False``.
+    """
+    x_train, y_train = data.train_tensors()
+    if 0 < batch_size < len(x_train):
+        idx = torch.randint(0, len(x_train), (batch_size,), generator=generator)
+        if x_train.device.type != "cpu":
+            idx = idx.to(x_train.device)
+        xb, yb = x_train[idx], y_train[idx]
+    else:
+        xb, yb = x_train, y_train
+
+    train_loss = _loss_fn(model, xb, yb, data.n_answer_tokens, use_float64)
+    if compute_test:
+        x_test, y_test = data.test_tensors()
+        with torch.no_grad():
+            test_loss: float | None = _loss_fn(
+                model, x_test, y_test, data.n_answer_tokens, use_float64
+            ).item()
+    else:
+        test_loss = None
     train_loss.backward()
     optimizer.step()
     scheduler.step()
-    optimizer.zero_grad()
-    return train_loss.item(), test_loss.item()
+    optimizer.zero_grad(set_to_none=True)
+    return train_loss.item(), test_loss
 
 
 def _run_epochs(
@@ -214,6 +307,8 @@ def _run_epochs(
     train_losses: list[float],
     test_losses: list[float],
     fine_grained_until: int = 0,
+    batch_size: int = 0,
+    rng: torch.Generator | None = None,
 ) -> tuple[int, list[torch.Tensor], list[int]]:
     """The epoch loop shared by :func:`train` and :func:`resume`: step, log, stop
     early, checkpoint. Appends to the loss lists; returns the last epoch run and
@@ -223,11 +318,14 @@ def _run_epochs(
     last_epoch_done = epochs.start - 1
     fg_W_E: list[torch.Tensor] = []
     fg_epochs: list[int] = []
+    eval_every = max(int(train_config.get("eval_every", 1)), 1)
+    last_test_loss = test_losses[-1] if test_losses else float("nan")
 
     def save(epoch):
+        rng_state = rng.get_state().clone() if rng is not None else None
         _save_checkpoint(
             run_dir, epoch, model, optimizer, scheduler, train_losses, test_losses, task,
-            train_config,
+            train_config, rng_state=rng_state,
         )  # fmt: skip
 
     for epoch in epochs:
@@ -235,7 +333,27 @@ def _run_epochs(
         if epoch < fine_grained_until:  # per-step W_E for the early window (epoch 0 = init)
             fg_W_E.append(model.embed.W_E.detach().cpu().clone())
             fg_epochs.append(epoch)
-        train_loss, test_loss = train_step(model, optimizer, scheduler, data, use_float64)
+
+        need_test = (
+            (not test_losses)
+            or (epoch % eval_every == 0)
+            or (epoch % cfg.log_every == 0)
+            or (epoch % cfg.save_every == 0)
+            or (epoch == epochs.stop - 1)
+        )
+        train_loss, fresh_test = train_step(
+            model,
+            optimizer,
+            scheduler,
+            data,
+            use_float64,
+            batch_size=batch_size,
+            generator=rng,
+            compute_test=need_test,
+        )
+        if fresh_test is not None:
+            last_test_loss = fresh_test
+        test_loss = last_test_loss
         train_losses.append(train_loss)
         test_losses.append(test_loss)
 
@@ -315,7 +433,10 @@ def train(cfg: ExperimentConfig, run_dir: Path, callbacks: Sequence[TrainingCall
         f"train={ds.n_train}, test={ds.n_test}, vocab={ds.vocab_size}"
     )
 
-    model_cfg = TransformerConfig.from_dict({**cfg.to_checkpoint_dict(), "d_vocab": ds.vocab_size})
+    model_dict = {**cfg.to_checkpoint_dict(), "d_vocab": ds.vocab_size}
+    if model_dict.get("embed_type") == "angular" and model_dict.get("embed_modulus") is None:
+        model_dict["embed_modulus"] = ds.modulus
+    model_cfg = TransformerConfig.from_dict(model_dict)
     model = Transformer(model_cfg).to(device)
     _write_manifest(run_dir, task, model_cfg, cfg, device)
     n_params = sum(p.numel() for p in model.parameters())
@@ -325,6 +446,7 @@ def train(cfg: ExperimentConfig, run_dir: Path, callbacks: Sequence[TrainingCall
     optimizer, scheduler = make_optimizer(model, train_config)
     train_losses: list[float] = []
     test_losses: list[float] = []
+    rng = torch.Generator(device="cpu").manual_seed(cfg.seed) if cfg.batch_size > 0 else None
 
     for cb in callbacks:
         cb.on_train_start(run_dir, model, task, start_epoch=0)
@@ -332,7 +454,7 @@ def train(cfg: ExperimentConfig, run_dir: Path, callbacks: Sequence[TrainingCall
         model, optimizer, scheduler, data, range(cfg.num_epochs),
         cfg=cfg, use_float64=use_float64, callbacks=callbacks, run_dir=run_dir, task=task,
         train_config=train_config, train_losses=train_losses, test_losses=test_losses,
-        fine_grained_until=cfg.fine_grained_until,
+        fine_grained_until=cfg.fine_grained_until, batch_size=cfg.batch_size, rng=rng,
     )  # fmt: skip
     if fg_W_E:
         torch.save(
@@ -387,6 +509,14 @@ def resume(
     start_epoch = rckpt.epoch + 1
     train_losses = list(rckpt.train_losses)
     test_losses = list(rckpt.test_losses)
+    batch_size = int(saved_cfg.get("batch_size", 0))
+    rng: torch.Generator | None = None
+    if batch_size > 0:
+        rng = torch.Generator(device="cpu")
+        if rckpt.rng_state is not None:
+            rng.set_state(rckpt.rng_state.to(device="cpu", dtype=torch.uint8))
+        else:
+            rng.manual_seed(int(saved_cfg.get("seed", cfg.seed)) + start_epoch)
     print(f"Resuming at epoch {start_epoch}, training {additional_epochs} more.")
 
     for cb in callbacks:
@@ -395,6 +525,6 @@ def resume(
         model, optimizer, scheduler, data, range(start_epoch, start_epoch + additional_epochs),
         cfg=cfg, use_float64=use_float64, callbacks=callbacks, run_dir=run_dir, task=task,
         train_config=_resumed_train_config(saved_cfg, cfg), train_losses=train_losses,
-        test_losses=test_losses,
+        test_losses=test_losses, batch_size=batch_size, rng=rng,
     )  # fmt: skip
     return _finish(run_dir, callbacks, train_losses, test_losses, last_epoch_done)

@@ -1,0 +1,32 @@
+{
+  "1L_p113_fullbatch": {
+    "blas_ms": 18.308,
+    "einsum_ms": 44.371,
+    "speedup": 2.42,
+    "tokens_per_sec": 627600.6
+  },
+  "2L_varmod_B512": {
+    "blas_ms": 4.112,
+    "einsum_ms": 7.001,
+    "speedup": 1.7,
+    "tokens_per_sec": 498078.2
+  },
+  "2L_lwe_n7_B256": {
+    "blas_ms": 3.275,
+    "einsum_ms": 15.282,
+    "speedup": 4.67,
+    "tokens_per_sec": 625249.2
+  },
+  "2L_softkv_p23_B512": {
+    "blas_ms": 4.822,
+    "einsum_ms": null,
+    "speedup": null,
+    "tokens_per_sec": 530907.4
+  },
+  "2L_angular_lwe_B256": {
+    "blas_ms": 4.631,
+    "einsum_ms": null,
+    "speedup": null,
+    "tokens_per_sec": 442268.1
+  }
+}
