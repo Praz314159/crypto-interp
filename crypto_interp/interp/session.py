@@ -41,12 +41,13 @@ class Session:
         self.ds = ds
         self.task = task or getattr(ds, "task", "mul")
         if basis is None or ci is None:
-            # The default is the character basis of the task's cyclic group. A task
-            # that is not a group operation has none, and analysing it in some other
-            # group's basis gives plausible-looking but meaningless numbers: refuse.
-            if getattr(ds, "structure", None) is None:
-                from ..data import GROUP_TASKS
+            # The default is the character basis of a cyclic group. Non-cyclic tasks
+            # (e.g. prime fields with two incompatible bases, variable-modulus tasks,
+            # or LWE modules) have no single canonical character basis: refuse unless
+            # the caller passes basis= and ci= explicitly.
+            from ..data import GROUP_TASKS, CyclicStructure
 
+            if not isinstance(getattr(ds, "structure", None), CyclicStructure):
                 raise ValueError(
                     f"Session has no default basis for task {self.task!r} "
                     f"(only the group tasks {sorted(GROUP_TASKS)}); pass basis= and ci= explicitly"

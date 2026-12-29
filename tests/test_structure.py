@@ -54,3 +54,62 @@ def test_order_and_fold():
     m = CyclicStructure.multiplicative(113)
     assert m.order(56) == 2 and m.order(16) == 7 and m.order(3) == 112
     assert all(m.order(k) == 112 // math.gcd(k, 112) for k in m.freqs)
+
+
+def test_algebraic_structure_hierarchy_contracts():
+    from crypto_interp.data import (
+        AlgebraicStructure,
+        FieldStructure,
+        ModuleStructure,
+        VariableModulusStructure,
+    )
+
+    c_add = CyclicStructure.additive(12)
+    c_mul = CyclicStructure.multiplicative(13)
+    field = FieldStructure.of(13)
+    vmod = VariableModulusStructure(
+        moduli=(5, 6, 7), train_moduli=(5, 6), test_moduli=(5, 6, 7), max_modulus=7, op="+"
+    )
+    mod = ModuleStructure(q=29, dim=5, secret=(1, 0, 28, 0, 1), sigma=0.5)
+
+    for s, kind, n_values in [
+        (c_add, "cyclic", 12),
+        (c_mul, "cyclic", 13),
+        (field, "field", 13),
+        (vmod, "variable_modulus", 8),
+        (mod, "module", 29),
+    ]:
+        assert isinstance(s, AlgebraicStructure)
+        assert s.kind == kind and s.n_values == n_values and isinstance(s.name, str)
+
+    assert mod.hamming_weight == 3
+    assert mod.scalar_group() == CyclicStructure.additive(29)
+
+
+def test_field_and_variable_modulus_bases():
+    from crypto_interp.data import FieldStructure, VariableModulusStructure
+
+    with pytest.raises(ValueError, match="prime"):
+        FieldStructure.of(12)
+
+    field = FieldStructure.of(13)
+    b_add, ci_add = field.additive_basis()
+    b_mul, ci_mul = field.multiplicative_basis()
+    assert b_add.shape == b_mul.shape == (13, 13)
+    assert torch.allclose(b_add @ b_add.T, torch.eye(13, dtype=torch.float64))
+    assert torch.allclose(b_mul @ b_mul.T, torch.eye(13, dtype=torch.float64))
+    assert ci_add.n == 13 and ci_mul.n == 12
+
+    vmod = VariableModulusStructure(
+        moduli=(5, 7, 11), train_moduli=(5, 11), test_moduli=(5, 7, 11), max_modulus=11, op="+"
+    )
+    assert vmod.holdout_moduli == (7,)
+    assert vmod.structure_for(7) == CyclicStructure.additive(7)
+    fb, names = vmod.integer_fourier_basis()
+    assert fb.shape == (12, 12) and len(names) == 12
+    assert torch.allclose(fb @ fb.T, torch.eye(12, dtype=torch.float64))
+    vb = vmod.vernier_basis(period=40.0, harmonics=(1, 2))
+    assert vb.shape == (4, 12)
+    assert torch.allclose(vb.norm(dim=1), torch.ones(4, dtype=torch.float64), atol=1e-6)
+    with pytest.raises(ValueError, match="positive"):
+        vmod.vernier_basis(period=0.0)

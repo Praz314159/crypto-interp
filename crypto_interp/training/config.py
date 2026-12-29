@@ -8,15 +8,17 @@ one field here, not parsing a new CLI flag.
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
+from typing import Any
 
 
 @dataclass
 class ExperimentConfig:
     # --- Task / data ---
     task: str  # see crypto_interp.data.available_tasks()
-    modulus: int  # prime p for the mul tasks; any n for add (the group Z/n)
+    modulus: int  # prime p for mul/fma; n for add; max modulus for varmod; q for lwe
     frac_train: float = 0.3
     seed: int = 0
+    task_params: dict[str, Any] = field(default_factory=dict)
 
     # --- Architecture (Nanda 1L transformer; d_vocab is derived from dataset) ---
     d_model: int = 128

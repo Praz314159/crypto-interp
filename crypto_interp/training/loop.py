@@ -425,7 +425,13 @@ def train(cfg: ExperimentConfig, run_dir: Path, callbacks: Sequence[TrainingCall
     device = pick_device(cfg.device)
     use_float64 = _float64_on(device)
 
-    task = TaskSpec(task=cfg.task, modulus=cfg.modulus, frac_train=cfg.frac_train, seed=cfg.seed)
+    task = TaskSpec(
+        task=cfg.task,
+        modulus=cfg.modulus,
+        frac_train=cfg.frac_train,
+        seed=cfg.seed,
+        params=cfg.task_params,
+    )
     ds = task.build()
     data = TrainingData.of(ds, device)
     print(
@@ -434,6 +440,8 @@ def train(cfg: ExperimentConfig, run_dir: Path, callbacks: Sequence[TrainingCall
     )
 
     model_dict = {**cfg.to_checkpoint_dict(), "d_vocab": ds.vocab_size}
+    if model_dict["n_ctx"] < ds.seq_len:
+        model_dict["n_ctx"] = ds.seq_len
     if model_dict.get("embed_type") == "angular" and model_dict.get("embed_modulus") is None:
         model_dict["embed_modulus"] = ds.modulus
     model_cfg = TransformerConfig.from_dict(model_dict)
