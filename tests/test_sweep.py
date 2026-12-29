@@ -124,3 +124,18 @@ def test_an_experiment_without_a_spec_needs_seeds(tmp_path):
     )
     with pytest.raises(SystemExit, match="declares no SWEEP"):
         main(["sweep", "--root", str(tmp_path), "--experiment", "002_plain"])
+
+
+def test_legacy_manifest_missing_new_default_fields_still_matches(experiment):
+    root = experiment
+    runs = root / "001_toy" / "runs"
+    main(["sweep", "--root", str(root), "--experiment", "001_toy", "--jobs", "2"])
+
+    manifest = runs / "m8_wd1_s1" / "manifest.json"
+    m = json.loads(manifest.read_text())
+    for key in ("embed_type", "bridge_type", "batch_size", "lr_schedule", "eval_every"):
+        m["train_config"].pop(key, None)
+    manifest.write_text(json.dumps(m))
+
+    states, _ = _status(root)
+    assert states["m8_wd1_s1"] == "finished"

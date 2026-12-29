@@ -106,3 +106,36 @@ def test_checkpoint_paths_orders_by_epoch_and_skips_strays(tmp_path):
 def test_task_spec_build_is_deterministic():
     a, b = TaskSpec("mul", 11, 0.3, 2).build(), TaskSpec("mul", 11, 0.3, 2).build()
     assert torch.equal(a.train_mask, b.train_mask)
+
+
+def test_v2_round_trip_with_rng_state_and_pluggable_arch(tmp_path):
+    torch.manual_seed(0)
+    cfg = TransformerConfig(
+        d_vocab=P + 1,
+        d_model=8,
+        d_mlp=16,
+        num_heads=2,
+        d_head=4,
+        num_layers=2,
+        embed_type="angular",
+        embed_modulus=P,
+        embed_harmonics=(1, 2),
+        bridge_type="softmax_kv",
+        bridge_after_layer=0,
+        bridge_slots=6,
+    )
+    model = Transformer(cfg)
+    rng = torch.Generator(device="cpu").manual_seed(123)
+    rng_state = rng.get_state().clone()
+    ckpt = Checkpoint(
+        epoch=5,
+        task=TaskSpec("add", P, 0.5, 0),
+        model_config=model.cfg,
+        train_config={"lr": 1e-3, "weight_decay": 1.0, "batch_size": 8},
+        model_state=model.state_dict(),
+        rng_state=rng_state,
+    )
+    loaded = load_checkpoint(save_checkpoint(ckpt, tmp_path / "pluggable.pt"))
+    assert loaded.model_config == cfg
+    assert loaded.rng_state is not None and torch.equal(loaded.rng_state, rng_state)
+    assert torch.equal(loaded.build_model()(INPUTS), model(INPUTS))

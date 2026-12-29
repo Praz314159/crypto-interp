@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import itertools
 from collections.abc import Iterable, Iterator, Mapping
-from dataclasses import dataclass, fields, replace
+from dataclasses import MISSING, dataclass, fields, replace
 from pathlib import Path
 from typing import Any
 
@@ -32,6 +32,7 @@ CADENCE_FIELDS = frozenset(
     {
         "log_every",
         "save_every",
+        "eval_every",
         "metrics_every",
         "fine_grained_until",
         "device",
@@ -40,6 +41,19 @@ CADENCE_FIELDS = frozenset(
         "early_stop_patience",
     }
 )
+
+
+def _config_defaults() -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    for f in fields(ExperimentConfig):
+        if f.default is not MISSING:
+            out[f.name] = f.default
+        elif f.default_factory is not MISSING:
+            out[f.name] = f.default_factory()
+    return out
+
+
+_CONFIG_DEFAULTS: dict[str, Any] = _config_defaults()
 
 STATUSES = ("finished", "unfinished", "missing", "mismatched", "unexpected")
 
@@ -56,6 +70,15 @@ def with_overrides(cfg: ExperimentConfig, overrides: Mapping[str, Any]) -> Exper
             coerced[key] = str(value).lower() in {"1", "true", "yes"}
         elif t in ("int", "float"):
             coerced[key] = {"int": int, "float": float}[t](value)
+        elif t == "int | None":
+            coerced[key] = None if value in (None, "", "none", "None") else int(value)
+        elif t == "str | None":
+            coerced[key] = None if value in (None, "", "none", "None") else str(value)
+        elif t in ("list[int]", "tuple[int, ...]"):
+            if isinstance(value, str):
+                coerced[key] = [int(v.strip()) for v in value.split(",") if v.strip()]
+            else:
+                coerced[key] = [int(v) for v in value]
         else:
             coerced[key] = value
     return replace(cfg, **coerced)
@@ -139,9 +162,16 @@ def _differences(expected: dict, stored: dict) -> list[str]:
     for key, want in expected.items():
         if key in CADENCE_FIELDS:
             continue
-        have = stored.get(key)
+        if key not in stored:
+            if key in _CONFIG_DEFAULTS and want == _CONFIG_DEFAULTS[key]:
+                continue
+            have = None
+        else:
+            have = stored[key]
         if isinstance(want, float) and isinstance(have, (int, float)):
             same = float(have) == want
+        elif isinstance(want, tuple) and isinstance(have, list):
+            same = list(want) == have
         else:
             same = have == want
         if not same:

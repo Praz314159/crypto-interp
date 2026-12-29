@@ -25,6 +25,14 @@ class ExperimentConfig:
     d_head: int = 32
     n_ctx: int = 3
     num_layers: int = 1
+    embed_type: str = "token"
+    embed_modulus: int | None = None
+    embed_harmonics: list[int] = field(default_factory=lambda: [1])
+    bridge_type: str | None = None
+    bridge_after_layer: int = 0
+    bridge_slots: int = 64
+    bridge_temp: float = 0.5
+    bridge_replace: bool = True
 
     # --- Optimization ---
     lr: float = 1e-3
@@ -33,6 +41,9 @@ class ExperimentConfig:
     beta2: float = 0.98
     warmup_steps: int = 10
     num_epochs: int = 50_000
+    batch_size: int = 0  # 0 = full-batch; >0 = minibatch size
+    lr_schedule: str = "constant"  # "constant" | "cosine"
+    lr_min_ratio: float = 0.1
 
     # Per-step W_E logging for the first N epochs (0 disables). Captures the
     # early basis-commitment dynamics in one pass -> run_dir/fine_grained.pt,
@@ -42,6 +53,7 @@ class ExperimentConfig:
     # --- Logging / checkpointing ---
     save_every: int = 500
     log_every: int = 100
+    eval_every: int = 1  # evaluate test loss every N epochs (1 = every epoch)
     metrics_every: int = 0  # 0 disables per-frequency tracking
 
     # --- Device ---
@@ -54,6 +66,19 @@ class ExperimentConfig:
     # --- Per-experiment metadata (free-form) ---
     notes: str = ""
     extra: dict = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        self.embed_harmonics = [int(k) for k in self.embed_harmonics]
+        if self.batch_size < 0:
+            raise ValueError(f"batch_size must be >= 0, got {self.batch_size}")
+        if self.eval_every < 1:
+            raise ValueError(f"eval_every must be >= 1, got {self.eval_every}")
+        if self.lr_schedule not in ("constant", "cosine"):
+            raise ValueError(
+                f"Unknown lr_schedule {self.lr_schedule!r}; expected 'constant' or 'cosine'"
+            )
+        if not (0.0 <= self.lr_min_ratio <= 1.0):
+            raise ValueError(f"lr_min_ratio must be in [0, 1], got {self.lr_min_ratio}")
 
     def to_checkpoint_dict(self) -> dict:
         """Compact dict stamped onto each checkpoint for reproducibility."""
