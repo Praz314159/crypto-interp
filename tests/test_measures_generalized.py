@@ -193,6 +193,8 @@ def test_lwe_recovery_oracle_recovers_exact_secret_under_quenched_noise():
 
     assert res.secret_recovered is True
     assert res.recovered_secret == (1, 0, 18, 0, 1)
+    assert res.soft_secret_recovered is True
+    assert res.soft_recovered_secret == (1, 0, 18, 0, 1)
     assert res.coord_accuracy == pytest.approx(1.0)
     assert res.support_recall == pytest.approx(1.0)
     assert res.mean_confidence == pytest.approx(1.0)
@@ -296,15 +298,21 @@ def test_generalized_measures_cache_over_and_cli(tmp_path, capsys):
     out = capsys.readouterr().out
     assert "test_noiseless_acc" in out and "secret_recovered" in out
 
-    # CLI figure recipes render PNGs cleanly for all four new figures
+    # CLI figure recipes render PNGs cleanly for all new figures
     import matplotlib
 
     matplotlib.use("Agg")
+    lwe_res = M.lwe_recovery.at(checkpoint_paths(lwe_dir)[-1])
+    assert lwe_res.hamming_weight == 2
+    assert lwe_res.attn_secret_mass is not None and 0.0 <= lwe_res.attn_secret_mass <= 1.0
+    assert lwe_res.max_head_secret_mass is not None and lwe_res.attn_coord_profile.shape == (4,)
+
     for recipe, run_dir in [
         ("vernier-helix", var_dir),
         ("varmod-accuracy", var_dir),
         ("voronoi-bridge", fma_dir),
         ("lwe-recovery", lwe_dir),
+        ("lwe-phase-diagram", lwe_dir),
     ]:
         png = tmp_path / f"{recipe}.png"
         cli_main(["figure", recipe, "--run", str(run_dir), "--out", str(png)])
@@ -317,6 +325,7 @@ def test_generalized_measures_cache_over_and_cli(tmp_path, capsys):
         "009_fma_voronoi_bridge",
         "010_varmod_vernier_helix",
         "011_lwe_spectral_folding",
+        "012_lwe_phase_boundary",
     ],
 )
 def test_new_experiment_configs_and_sweeps_are_valid(exp_name):

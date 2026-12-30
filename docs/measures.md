@@ -337,7 +337,9 @@ alignment for `lwe` (`ModuleStructure`).
 |---|---|
 | `train_acc`, `test_acc`, `test_noiseless_acc` | noisy train/test accuracy and denoised accuracy against `<a, s> mod q` |
 | `test_within_1`, `test_within_2` | circular modular ±1 / ±2 test accuracy against `<a, s> mod q` |
-| `secret_recovered`, `coord_accuracy`, `support_recall`, `mean_confidence` | SALSA differential attack outcome and probe vote confidence |
-| `true_secret`, `recovered_secret` | ground-truth and recovered secret vectors in `Z_q^n` |
+| `secret_recovered`, `coord_accuracy`, `support_recall`, `mean_confidence` | hard-argmax SALSA differential attack outcome and probe vote confidence |
+| `soft_secret_recovered`, `soft_coord_accuracy`, `soft_support_recall`, `soft_recovered_secret` | circular-phasor softmax differential recovery (remains unbiased when blur $\sigma > 1$ swallows hard $\pm 1$ argmax steps) |
+| `true_secret`, `recovered_secret` | ground-truth and hard-argmax recovered secret vectors in `Z_q^n` |
 | `we_top_freq`, `we_top_freq_share`, `we_secret_freq_share` | `W_E` spectral alignment with folded nonzero secret frequencies |
-| `coord_confidence`, `diff_hist`, `we_spectrum` | arrays |
+| `hamming_weight`, `attn_secret_mass`, `max_head_secret_mass` | secret density and attention focus from `=` onto active secret coordinates |
+| `coord_confidence`, `diff_hist`, `we_spectrum`, `attn_coord_profile` | arrays |

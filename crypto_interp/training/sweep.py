@@ -59,10 +59,25 @@ STATUSES = ("finished", "unfinished", "missing", "mismatched", "unexpected")
 
 
 def with_overrides(cfg: ExperimentConfig, overrides: Mapping[str, Any]) -> ExperimentConfig:
-    """``cfg`` with ``overrides`` applied, each coerced to its field's type."""
+    """``cfg`` with ``overrides`` applied, each coerced to its field's type.
+
+    Dotted/nested ``task_params__<key>`` entries merge cleanly into a fresh copy
+    of ``cfg.task_params``, enabling ``Sweep.grid`` and CLI ``--set`` over
+    task-specific parameters (e.g. ``task_params__sigma=1.0``).
+    """
     types = {f.name: f.type for f in fields(cfg)}
-    coerced = {}
+    coerced: dict[str, Any] = {}
+    task_param_updates: dict[str, Any] = {}
     for key, value in overrides.items():
+        if key.startswith("task_params__"):
+            sub = key.removeprefix("task_params__")
+            if not sub:
+                raise ValueError("empty task_params__ key")
+            if isinstance(value, str) and value.lower() in {"true", "false"}:
+                task_param_updates[sub] = value.lower() == "true"
+            else:
+                task_param_updates[sub] = value
+            continue
         if key not in types:
             raise ValueError(f"unknown config field {key!r}; known: {sorted(types)}")
         t = types[key] if isinstance(types[key], str) else types[key].__name__
@@ -81,6 +96,9 @@ def with_overrides(cfg: ExperimentConfig, overrides: Mapping[str, Any]) -> Exper
                 coerced[key] = [int(v) for v in value]
         else:
             coerced[key] = value
+    if task_param_updates:
+        base_tp = coerced.get("task_params", cfg.task_params)
+        coerced["task_params"] = {**base_tp, **task_param_updates}
     return replace(cfg, **coerced)
 
 
