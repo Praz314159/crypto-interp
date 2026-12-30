@@ -16,9 +16,10 @@ __pycache__/
 # Build artifacts
 build/
 dist/
+site/dist/
 
 # Notes / manuscript — kept on disk only, not in git
-notes/
+/notes/
 
 # Research artifacts — hypotheses, findings, agenda; disk-only
 research_directions.md
