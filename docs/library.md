@@ -153,9 +153,31 @@ there. `patch_attn_out` and `patch_resid_pre` patch other sites, and
 
 ## Adding a task
 
-A task is a function `build(p, frac_train, seed) -> Dataset` in
+A task is a function `build(modulus, frac_train, seed, ...) -> Dataset` in
 `crypto_interp/data/`, registered in `crypto_interp.data._TASKS`.
-`data/add.py` is the smallest example. A task that computes a cyclic group's
-operation sets the dataset's `structure` (and is listed in `GROUP_TASKS`), and
-then every measure applies to it. For any other task, construct a `Session`
-with `basis=` and `ci=` for its group.
+`data/add.py` is the smallest cyclic-group example; `data/fma.py`,
+`data/varmod.py`, and `data/lwe.py` show variable-length sequences (`seq_len`
+auto-sizes `n_ctx` in `train()`) with task-specific `TaskSpec.params` and
+typed `AlgebraicStructure`s (`FieldStructure`, `VariableModulusStructure`,
+`ModuleStructure`).
+
+A task that computes a cyclic group's operation attaches a `CyclicStructure`
+(and is listed in `GROUP_TASKS`), so every cyclic-group measure applies to it.
+Basis-agnostic and structure-specific measures (`vernier_helix`,
+`varmod_accuracy`, `voronoi_bridge`, `lwe_recovery`) declare
+`require_basis=False` alongside `structure_kinds` / `requires_bridge`, and
+expose `measure.applies(run)` to report applicability.
+
+## Pluggable encoders, bridges, and performance
+
+`crypto_interp.models` separates input encoding (`InputEncoder` protocol:
+`Embed` for unconstrained `"token"` tables, `AngularEmbed` for fixed
+SALSA-FRESCA `"angular"` harmonic features) and inter-block residual-stream
+translation (`Bridge` protocol: `SoftmaxKVBridge` for `"softmax_kv"`). Every
+encoder exposes `.W_E` and `.embedding_matrix()` of shape `(d_model, d_vocab)`,
+and every bridge registers named `HookPoint`s captured automatically by
+`run_with_cache`.
+
+All model kernels are BLAS/SDPA-backed (enforced by
+`tests/test_perf_guardrails.py`), and `benchmarks/bench_models.py` tracks
+per-step CPU throughput against a saved JSON baseline.

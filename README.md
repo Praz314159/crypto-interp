@@ -15,16 +15,27 @@ analyses that anyone can regenerate from the repository.
 
 ## Features
 
-- **Any cyclic group.** Addition mod n and multiplication mod p (`add`, `mul`,
-  `mul_units`). Analyses are written against the group's structure, so they apply
-  to every task and modulus.
-- **Measures.** Named, versioned, cached analyses, evaluated on one checkpoint,
-  a training trajectory, or a population of runs, returning pandas tables.
-- **Self-describing runs.** Checkpoints record their task and configs; a run
-  index selects runs by config.
+- **Generalized algebraic & cryptographic tasks.** Cyclic groups (`add`, `mul`,
+  `mul_units`), prime-field ring composition (`fma`: $a\cdot b + c \bmod p$),
+  variable-modulus arithmetic with zero-shot held-out moduli (`var_add`,
+  `var_mul`), and toy Learning With Errors (`lwe`: $\langle a, s\rangle + e
+  \bmod q$), each backed by a typed `AlgebraicStructure`.
+- **Fast, pluggable transformers.** BLAS/SDPA-accelerated multi-layer
+  transformers with exact `last_token_only` training pruning, pluggable input
+  encoders (`token`, SALSA-FRESCA `angular`), and inter-block basis bridges
+  (`softmax_kv`) with named `HookPoint`s.
+- **Measures.** Named, versioned, cached analyses — cyclic characters/clocks,
+  kernel/noise decompositions, Vernier corkscrews & RNS (`vernier_helix`),
+  per-modulus generalization (`varmod_accuracy`), Voronoi bridge routing
+  (`voronoi_bridge`), and SALSA differential secret recovery (`lwe_recovery`) —
+  returning pandas tables.
+- **Self-describing runs.** Checkpoints record their task, model, training
+  config, and minibatch RNG state for bit-exact resume; a run index selects
+  runs by config.
 - **Interventions.** Hooks, activation caches, character ablation and activation
   patching, following TransformerLens conventions.
-- **Training and sweeps**, locally or on a rented GPU (`infra/runpod/`).
+- **Training and sweeps**, locally (with optional minibatching, cosine LR, and
+  `eval_every` cadence) or on a rented GPU (`infra/runpod/`).
 - **Figures and a CLI** built on the measures.
 - **Checked documentation.** Every code example in this README and in `docs/`
   runs in CI.
@@ -82,8 +93,8 @@ reference · theory
 | `interp` | `Session`, activation caches, hooks, patching, character ablation, character bases. |
 | `training` | Training loop, callbacks, sweeps. |
 | `runs` | Self-describing checkpoints, manifests, and the run index. |
-| `models` | One-layer transformer with hook points (TransformerLens naming). |
-| `data` | Tasks, and the `CyclicStructure` each group task computes. |
+| `models` | Fast BLAS/SDPA transformer with hook points, pluggable `InputEncoder`s (`token`, `angular`), and `Bridge`s (`softmax_kv`). |
+| `data` | Tasks (`add`, `mul`, `fma`, `var_add`, `var_mul`, `lwe`) and typed `AlgebraicStructure`s (`Cyclic`, `Field`, `VariableModulus`, `Module`). |
 | `reference` | Textbook algorithms (Tonelli–Shanks, Cipolla). |
 | `theory` | Closed-form results the measures are compared against. |
 
