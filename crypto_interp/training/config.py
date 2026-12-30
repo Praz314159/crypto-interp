@@ -27,6 +27,7 @@ class ExperimentConfig:
     d_head: int = 32
     n_ctx: int = 3
     num_layers: int = 1
+    act_fn: str = "relu"
     embed_type: str = "token"
     embed_modulus: int | None = None
     embed_harmonics: list[int] = field(default_factory=lambda: [1])
@@ -70,7 +71,13 @@ class ExperimentConfig:
     extra: dict = field(default_factory=dict)
 
     def __post_init__(self) -> None:
+        from ..models import available_activations
+
         self.embed_harmonics = [int(k) for k in self.embed_harmonics]
+        if self.act_fn not in available_activations():
+            raise ValueError(
+                f"Unknown act_fn {self.act_fn!r}; expected one of {available_activations()}"
+            )
         if self.batch_size < 0:
             raise ValueError(f"batch_size must be >= 0, got {self.batch_size}")
         if self.eval_every < 1:

@@ -36,7 +36,7 @@ from crypto_interp import measures
 from crypto_interp.data import CyclicStructure
 from crypto_interp.interp import Session, run_with_cache
 from crypto_interp.interp.metrics import char_energy
-from crypto_interp.runs import Run
+from crypto_interp.runs import Run, checkpoint_epoch
 
 REPO = Path(__file__).resolve().parents[1]
 SITE = REPO / "site"
@@ -836,7 +836,11 @@ def _save_og(fig: plt.Figure, filename: str) -> None:
 
 
 def generate_og_cards(
-    d1: dict[str, Any], d2: dict[str, Any], d3: dict[str, Any], d4: dict[str, Any]
+    d1: dict[str, Any],
+    d2: dict[str, Any],
+    d3: dict[str, Any],
+    d4: dict[str, Any],
+    d5: dict[str, Any],
 ) -> None:
     # Board index OG card: mini 2x2 motif grid
     fig, ax = _make_og_base(
@@ -1004,6 +1008,217 @@ def generate_og_cards(
     )
     _save_og(fig, "04-lwe-two-walls.png")
 
+    # Card 05 OG: Activation circuit migration (attn_2D vs pre_1D across sq, relu, gelu, tanh)
+    fig, ax = _make_og_base(
+        "05 · Architecture",
+        "How Odd\nActivations\nRewire Circuits",
+        "Odd tanh shifts multiplication into\n"
+        "Attention softmax while turning MLP\n"
+        "into a wave shaper—yet W_E clocks,\n"
+        "2k helpers, and mlp_out stay invariant.",
+    )
+    acts = ["sq", "relu", "gelu", "tanh"]
+    x_pos = np.arange(len(acts))
+    act_colors = [TEAL, TEAL, AMBER, CRIMSON]
+    for i, act in enumerate(acts):
+        rows = [r for r in d5["runs"] if r["act_fn"] == act and r["test_acc"] >= 0.9]
+        vals = [r["attn_2d"] for r in rows]
+        mean_v = float(np.mean(vals)) if vals else 0.0
+        ax.bar(i, mean_v, width=0.52, color=act_colors[i], alpha=0.35, edgecolor=act_colors[i])
+        jitter = np.linspace(-0.12, 0.12, len(vals))
+        ax.scatter(
+            np.full(len(vals), i) + jitter,
+            vals,
+            color=act_colors[i],
+            s=46,
+            zorder=4,
+            edgecolor="#FFFFFF",
+            linewidth=0.9,
+        )
+    ax.set_xticks(x_pos)
+    ax.set_xticklabels(["x² (sq)", "ReLU", "GELU", "tanh"])
+    ax.set_ylim(0, 1.0)
+    ax.set_ylabel("Bilinear 2-D share in Attn output", fontsize=10, color=MUTED)
+    ax.set_title("Multiplication migrates: MLP → Attention", fontsize=10.5, fontfamily="monospace")
+    _save_og(fig, "05-platonic-clocks-circuit-migration.png")
+
+
+# ---------------------------------------------------------------------------
+# 5. Platonic clocks vs. migrating circuits across activations (Exp 013)
+# ---------------------------------------------------------------------------
+
+
+def export_card_05() -> dict[str, Any]:
+    exp_dir = REPO / "experiments" / "013_activation_platonic" / "runs"
+    runs_out = []
+    for rdir in sorted(exp_dir.iterdir()):
+        if not rdir.is_dir():
+            continue
+        r = Run.open(rdir)
+        cfg = r.config()
+        ep = checkpoint_epoch(r.latest())
+        S = Session.from_run(r)
+        es = measures.energy_support(S)
+        hp = measures.helpers(S)
+        n = S.ds.structure.n
+        order = S.ds.structure.coord_order
+
+        with torch.no_grad():
+            te_mask = S.ds.test_mask.cpu()
+            y_te = S.ds.labels.cpu()[te_mask]
+            lg = S.model(S.ds.inputs[te_mask], last_token_only=True)[:, -1, :113]
+            te_acc = float((lg.argmax(-1).cpu() == y_te).float().mean())
+            te_loss = float(torch.nn.functional.cross_entropy(lg.double(), y_te).item())
+
+            ao = (
+                S.cache.grid("blocks.0.hook_attn_out", group=True)[:, :, -1, :]
+                .detach()
+                .double()
+                .cpu()
+                .numpy()[np.ix_(order, order)]
+            )
+            pre = (
+                S.cache.grid("blocks.0.mlp.hook_pre", group=True)[:, :, -1, :]
+                .detach()
+                .double()
+                .cpu()
+                .numpy()[np.ix_(order, order)]
+            )
+            post = (
+                S.cache.grid("blocks.0.mlp.hook_post", group=True)[:, :, -1, :]
+                .detach()
+                .double()
+                .cpu()
+                .numpy()[np.ix_(order, order)]
+            )
+            mo = (
+                S.cache.grid("blocks.0.hook_mlp_out", group=True)[:, :, -1, :]
+                .detach()
+                .double()
+                .cpu()
+                .numpy()[np.ix_(order, order)]
+            )
+
+            # Causal attention freeze: replace data-dependent attn weights with dataset mean
+            aw = S.cache["blocks.0.attn.hook_attn"]
+            mean_w = aw.mean(dim=0, keepdim=True)
+            S.model.blocks[0].attn.hook_attn.add_hook(lambda t, _nm, mw=mean_w: mw.expand_as(t))
+            try:
+                lg_frz = S.model(S.ds.inputs[te_mask], last_token_only=False)[:, -1, :113]
+            finally:
+                S.model.remove_all_hooks()
+            const_attn_acc = float((lg_frz.argmax(-1).cpu() == y_te).float().mean())
+
+            def _split_2d(arr: np.ndarray, n_grp: int = n) -> tuple[float, float]:
+                E = (np.abs(np.fft.fft2(arr, axes=(0, 1))) ** 2).sum(axis=-1)
+                E[0, 0] = 0.0
+                tot = float(E.sum()) + 1e-12
+                e1d = float((E[0, 1:].sum() + E[1:, 0].sum()) / tot)
+                idx = np.arange(1, n_grp)
+                diag = float(
+                    E[idx, idx].sum() + E[idx, n_grp - idx].sum() - E[n_grp // 2, n_grp // 2]
+                )
+                return e1d, diag / tot
+
+            attn_1d, attn_2d = _split_2d(ao)
+            pre_1d, pre_2d = _split_2d(pre)
+            mlp_1d, mlp_2d = _split_2d(mo)
+
+            # Exact (|K|+1) x (|K|+1) 2-D Fourier matrix on {0} U K for circuit autopsy
+            freqs = [0] + sorted(set(hp.K))
+
+            def _subgrid(arr: np.ndarray, f_list: list[int] = freqs, n_grp: int = n) -> np.ndarray:
+                E = (np.abs(np.fft.fft2(arr, axes=(0, 1))) ** 2).sum(axis=-1)
+                E[0, 0] = 0.0
+                tot = float(E.sum()) + 1e-12
+                M = np.zeros((len(f_list), len(f_list)), dtype=np.float64)
+                for ii, ka in enumerate(f_list):
+                    for jj, kb in enumerate(f_list):
+                        if ka == 0 and kb == 0:
+                            continue
+                        sa = {ka, (n_grp - ka) % n_grp}
+                        sb = {kb, (n_grp - kb) % n_grp}
+                        M[ii, jj] = sum(E[a_i, b_i] for a_i in sa for b_i in sb) / tot
+                return M
+
+            attn_fourier_grid = _subgrid(ao)
+            mlp_fourier_grid = _subgrid(mo)
+
+            # Linear R^2 for decoding primary product clocks cos/sin(k(a+b)) from attn_out & mlp_out
+            a_g, b_g = np.meshgrid(np.arange(n), np.arange(n), indexing="ij")
+            ab = (a_g + b_g).ravel()
+
+            def _r2_lin(X: np.ndarray, y_vec: np.ndarray) -> float:
+                Xc = X - X.mean(axis=0, keepdims=True)
+                yc = y_vec - y_vec.mean()
+                w, *_ = np.linalg.lstsq(Xc, yc, rcond=None)
+                pred = Xc @ w
+                return float(1.0 - np.sum((yc - pred) ** 2) / (np.sum(yc**2) + 1e-12))
+
+            X_ao = ao.reshape(-1, ao.shape[-1])
+            X_mo = mo.reshape(-1, mo.shape[-1])
+            r2_a, r2_m = [], []
+            for k in hp.primaries:
+                ang = 2.0 * math.pi * k * ab / n
+                r2_a.append(_r2_lin(X_ao, np.cos(ang)))
+                r2_m.append(_r2_lin(X_mo, np.cos(ang)))
+                if 2 * k != n:
+                    r2_a.append(_r2_lin(X_ao, np.sin(ang)))
+                    r2_m.append(_r2_lin(X_mo, np.sin(ang)))
+
+            # Active-neuron linearity |corr(pre, post)|
+            wn = S.model.blocks[0].mlp.W_out.detach().double().cpu().norm(dim=0).numpy()
+            imp = post.std(axis=(0, 1)) * wn
+            top_n = np.argsort(-imp)[:16]
+            mlp_lin = float(
+                np.mean(
+                    [
+                        abs(np.corrcoef(pre[:, :, j].ravel(), post[:, :, j].ravel())[0, 1])
+                        for j in top_n
+                    ]
+                )
+            )
+
+        k_share = float(es.energy[np.array(es.K) - 1].sum() / (es.energy.sum() + 1e-12))
+        runs_out.append(
+            {
+                "name": rdir.name,
+                "act_fn": cfg["act_fn"],
+                "seed": int(cfg["seed"]),
+                "epoch": int(ep),
+                "test_acc": te_acc,
+                "test_loss": te_loss,
+                "n_K": len(es.K),
+                "K": list(es.K),
+                "K_share": k_share,
+                "primaries": list(hp.primaries),
+                "helpers": list(hp.helpers),
+                "helper_mult": list(hp.helper_mult),
+                "attn_1d": attn_1d,
+                "attn_2d": attn_2d,
+                "pre_1d": pre_1d,
+                "pre_2d": pre_2d,
+                "mlp_1d": mlp_1d,
+                "mlp_2d": mlp_2d,
+                "const_attn_acc": const_attn_acc,
+                "r2_attn_prim": float(np.mean(r2_a)) if r2_a else 0.0,
+                "r2_mlp_prim": float(np.mean(r2_m)) if r2_m else 0.0,
+                "mlp_linearity": mlp_lin,
+                "autopsy_freqs": freqs,
+                "attn_fourier_grid": np.round(attn_fourier_grid, 4),
+                "mlp_fourier_grid": np.round(mlp_fourier_grid, 4),
+            }
+        )
+
+    payload = {
+        "p": 113,
+        "n": 112,
+        "activations": ["sq", "relu", "gelu", "tanh"],
+        "runs": runs_out,
+    }
+    _write_json("05-platonic-clocks-circuit-migration.json", payload)
+    return payload
+
 
 def main() -> None:
     print("Exporting verified site data and OG preview cards...")
@@ -1011,7 +1226,8 @@ def main() -> None:
     d2 = export_card_02()
     d3 = export_card_03()
     d4 = export_card_04()
-    generate_og_cards(d1, d2, d3, d4)
+    d5 = export_card_05()
+    generate_og_cards(d1, d2, d3, d4, d5)
     print("Done.")
 
 

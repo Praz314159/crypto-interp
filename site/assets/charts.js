@@ -2058,6 +2058,512 @@
   }
 
   // =========================================================================
+  // 5. PLATONIC CLOCKS, MIGRATING CIRCUITS (Lab 5 — Exp 013)
+  // =========================================================================
+
+  function renderActivationMigration(stage, data) {
+    let metric = "attn_2d"; // "attn_2d" | "const_attn_acc" | "K_share"
+    let selName = "act_tanh_s2";
+
+    const acts = data.activations;
+    const actLabels = { sq: "x² (sq)", relu: "ReLU", gelu: "GELU", tanh: "tanh (odd)" };
+    const actColors = { sq: C.teal, relu: C.teal, gelu: C.amber, tanh: C.crimson };
+
+    const controls = el("div", { class: "viz-controls" });
+    const tabs = el("div", { class: "viz-tabs" });
+    const tabBtns = {};
+    [
+      ["attn_2d", "Attn 2-D Bilinear Share"],
+      ["const_attn_acc", "Causal Attn Freeze Acc"],
+      ["K_share", "Platonic W_E Sparsity"],
+    ].forEach(([id, label]) => {
+      const b = el("button", {
+        class: `viz-tab ${id === metric ? "is-active" : ""}`,
+        text: label,
+        onClick: () => {
+          metric = id;
+          Object.entries(tabBtns).forEach(([k, btn]) =>
+            btn.classList.toggle("is-active", k === metric)
+          );
+          drawAll();
+        },
+      });
+      tabBtns[id] = b;
+      tabs.appendChild(b);
+    });
+    controls.appendChild(tabs);
+
+    const leftPanel = el("div", { class: "viz-panel" });
+    const leftTitle = el("div", { class: "viz-panel-title" });
+    const stripCanvas = el("canvas", { class: "viz-canvas", style: "cursor:pointer;" });
+    leftPanel.append(leftTitle, stripCanvas);
+
+    const rightPanel = el("div", { class: "viz-panel" });
+    const rightTitle = el("div", { class: "viz-panel-title" });
+    const inspCanvas = el("canvas", { class: "viz-canvas" });
+    const inspStats = el("div", { class: "viz-metrics-strip" });
+    rightPanel.append(rightTitle, inspCanvas, inspStats);
+
+    stage.innerHTML = "";
+    stage.append(controls, el("div", { class: "viz-split" }, [leftPanel, rightPanel]));
+
+    const hitPts = [];
+
+    function drawStrip() {
+      const W = 520,
+        H = 270;
+      const ctx = setupCanvas(stripCanvas, W, H);
+      ctx.fillStyle = C.paper;
+      ctx.fillRect(0, 0, W, H);
+
+      const pad = { l: 50, r: 18, t: 20, b: 44 };
+      const pw = W - pad.l - pad.r,
+        ph = H - pad.t - pad.b;
+      const yOf = (v) => pad.t + ph * (1 - v);
+
+      ctx.strokeStyle = "#EAE5DA";
+      ctx.font = "10.5px 'JetBrains Mono', monospace";
+      ctx.fillStyle = C.muted;
+      ctx.textAlign = "right";
+      [0, 0.25, 0.5, 0.75, 1.0].forEach((v) => {
+        const y = yOf(v);
+        ctx.beginPath();
+        ctx.moveTo(pad.l, y);
+        ctx.lineTo(W - pad.r, y);
+        ctx.stroke();
+        ctx.fillText(`${Math.round(v * 100)}%`, pad.l - 6, y + 3.5);
+      });
+
+      hitPts.length = 0;
+      const step = pw / acts.length;
+      acts.forEach((act, ai) => {
+        const cx = pad.l + (ai + 0.5) * step;
+        const rows = data.runs.filter((r) => r.act_fn === act);
+        const conv = rows.filter((r) => r.test_acc >= 0.9);
+        const meanV =
+          conv.reduce((a, r) => a + r[metric], 0) / Math.max(conv.length, 1);
+
+        // Soft bar showing converged mean
+        const bw = step * 0.44;
+        const ym = yOf(meanV);
+        ctx.fillStyle = actColors[act];
+        ctx.globalAlpha = 0.2;
+        ctx.fillRect(cx - bw / 2, ym, bw, yOf(0) - ym);
+        ctx.globalAlpha = 1.0;
+        ctx.strokeStyle = actColors[act];
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.moveTo(cx - bw / 2, ym);
+        ctx.lineTo(cx + bw / 2, ym);
+        ctx.stroke();
+        ctx.lineWidth = 1;
+
+        rows.forEach((r, ri) => {
+          const jx = cx + (ri - 1.5) * 14;
+          const jy = yOf(r[metric]);
+          const isSel = r.name === selName;
+          const isConv = r.test_acc >= 0.9;
+          ctx.fillStyle = isConv ? actColors[act] : C.stone;
+          ctx.beginPath();
+          ctx.arc(jx, jy, isSel ? 7.2 : 5.4, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = isSel ? C.ink : "#FFFFFF";
+          ctx.lineWidth = isSel ? 2.2 : 1.2;
+          ctx.stroke();
+          ctx.lineWidth = 1;
+          hitPts.push({ name: r.name, x: jx, y: jy });
+        });
+
+        ctx.fillStyle = act === "tanh" ? C.crimson : C.ink;
+        ctx.font = "600 11px 'JetBrains Mono', monospace";
+        ctx.textAlign = "center";
+        ctx.fillText(actLabels[act], cx, H - 22);
+      });
+
+      const captions = {
+        attn_2d: "Bilinear 2-D Fourier share in Attention output (click any seed dot)",
+        const_attn_acc: "Test accuracy after freezing Attention weights at '=' to their mean",
+        K_share: "Fraction of W_E energy inside sparse discrete-log support K (Platonic!)",
+      };
+      ctx.fillStyle = C.muted;
+      ctx.font = "10px 'JetBrains Mono', monospace";
+      ctx.textAlign = "center";
+      ctx.fillText(captions[metric], pad.l + pw / 2, H - 6);
+
+      const titles = {
+        attn_2d: "Where Multiplication Happens (MLP → Attention)",
+        const_attn_acc: "Causal Attention-Freeze Ablation",
+        K_share: "Embedding Representation Sparsity (W_E)",
+      };
+      leftTitle.innerHTML = `<span>${titles[metric]}</span><span>15/16 converged · hollow gray = unconverged</span>`;
+    }
+
+    function drawInspector() {
+      const r = data.runs.find((x) => x.name === selName) || data.runs[0];
+      rightTitle.innerHTML = `<span>${r.name} (${actLabels[r.act_fn]})</span><span>test ${pct(
+        r.test_acc
+      )}</span>`;
+
+      const W = 330,
+        H = 210;
+      const ctx = setupCanvas(inspCanvas, W, H);
+      ctx.fillStyle = C.paper;
+      ctx.fillRect(0, 0, W, H);
+
+      // Stacked horizontal bars for attn_out, mlp_pre, mlp_out: 1-D linear vs 2-D bilinear vs other
+      const stages = [
+        { label: "Attn out", v1d: r.attn_1d, v2d: r.attn_2d },
+        { label: "MLP pre", v1d: r.pre_1d, v2d: r.pre_2d },
+        { label: "MLP out", v1d: r.mlp_1d, v2d: r.mlp_2d },
+      ];
+      const padL = 68,
+        padR = 14,
+        bw = W - padL - padR;
+
+      ctx.fillStyle = C.muted;
+      ctx.font = "9.5px 'JetBrains Mono', monospace";
+      ctx.textAlign = "left";
+      ctx.fillText("2-D Fourier split: 1-D linear (teal) vs 2-D product (crimson)", 10, 16);
+
+      stages.forEach((st, idx) => {
+        const y = 34 + idx * 46;
+        const h = 22;
+        const w1 = st.v1d * bw;
+        const w2 = st.v2d * bw;
+        const wOther = Math.max(0, bw - w1 - w2);
+
+        ctx.fillStyle = C.ink;
+        ctx.font = "10.5px 'JetBrains Mono', monospace";
+        ctx.textAlign = "right";
+        ctx.fillText(st.label, padL - 8, y + 14);
+
+        ctx.fillStyle = C.teal;
+        ctx.fillRect(padL, y, w1, h);
+        ctx.fillStyle = C.crimson;
+        ctx.fillRect(padL + w1, y, w2, h);
+        ctx.fillStyle = "#E4DFD4";
+        ctx.fillRect(padL + w1 + w2, y, wOther, h);
+
+        ctx.font = "600 9.5px 'JetBrains Mono', monospace";
+        ctx.textAlign = "center";
+        if (w1 > 34) {
+          ctx.fillStyle = "#FFFFFF";
+          ctx.fillText(`${Math.round(st.v1d * 100)}%`, padL + w1 / 2, y + 14);
+        }
+        if (w2 > 34) {
+          ctx.fillStyle = "#FFFFFF";
+          ctx.fillText(`${Math.round(st.v2d * 100)}%`, padL + w1 + w2 / 2, y + 14);
+        }
+      });
+
+      // Bottom summary note inside canvas
+      ctx.fillStyle = C.muted;
+      ctx.font = "10px 'JetBrains Mono', monospace";
+      ctx.textAlign = "left";
+      ctx.fillText(
+        `Primaries P = (${r.primaries.join(", ")})`,
+        10,
+        H - 22
+      );
+      ctx.fillText(
+        r.helpers.length
+          ? `Helpers H = (${r.helpers.join(", ")}) · mult = (${r.helper_mult.join(", ")})`
+          : "Helpers H = none above 5% threshold",
+        10,
+        H - 7
+      );
+
+      inspStats.innerHTML = "";
+      [
+        ["Attn 2-D", pct(r.attn_2d)],
+        ["Freeze Attn", pct(r.const_attn_acc)],
+        ["Attn R² (cos/sin)", r.r2_attn_prim.toFixed(2)],
+        ["MLP |corr|", r.mlp_linearity.toFixed(2)],
+      ].forEach(([lbl, val]) => {
+        inspStats.appendChild(
+          el("div", { class: "viz-stat" }, [
+            el("div", { class: "viz-stat-label", text: lbl }),
+            el("div", { class: "viz-stat-val", text: val }),
+          ])
+        );
+      });
+    }
+
+    function drawAll() {
+      drawStrip();
+      drawInspector();
+    }
+
+    stripCanvas.addEventListener("click", (e) => {
+      const rect = stripCanvas.getBoundingClientRect();
+      const mx = ((e.clientX - rect.left) / rect.width) * 520;
+      const my = ((e.clientY - rect.top) / rect.height) * 270;
+      let best = null,
+        bestD = 20;
+      hitPts.forEach((p) => {
+        const d = Math.hypot(p.x - mx, p.y - my);
+        if (d < bestD) {
+          bestD = d;
+          best = p.name;
+        }
+      });
+      if (best) {
+        selName = best;
+        drawAll();
+      }
+    });
+
+    drawAll();
+  }
+
+  // =========================================================================
+  // 5B. CIRCUIT AUTOPSY: 2-D FOURIER (ka, kb) HEATMAPS OF ATTN_OUT VS MLP_OUT
+  // =========================================================================
+
+  function renderCircuitAutopsy(stage, data) {
+    const featured = [
+      { name: "act_sq_s2", label: "x² (MLP)", cls: "" },
+      { name: "act_relu_s1", label: "ReLU (MLP)", cls: "" },
+      { name: "act_gelu_s2", label: "GELU (Hybrid)", cls: "is-amber" },
+      { name: "act_tanh_s2", label: "tanh (Attn)", cls: "is-violet" },
+    ];
+    let selName = "act_tanh_s2";
+    let hoverCell = null;
+
+    const controls = el("div", { class: "viz-controls" });
+    const pills = el("div", { class: "viz-pills" });
+    const pillEls = {};
+    featured.forEach((f) => {
+      const btn = el("button", {
+        class: `viz-pill ${f.cls} ${f.name === selName ? "is-active" : ""}`,
+        text: f.label,
+        onClick: () => {
+          selName = f.name;
+          hoverCell = null;
+          Object.entries(pillEls).forEach(([k, b]) =>
+            b.classList.toggle("is-active", k === selName)
+          );
+          selDrop.value = selName;
+          draw();
+        },
+      });
+      pillEls[f.name] = btn;
+      pills.appendChild(btn);
+    });
+
+    const selDrop = el("select", {
+      style:
+        "font-family:var(--font-mono);font-size:11.5px;padding:4px 8px;border:1px solid var(--border);border-radius:5px;background:var(--paper);color:var(--ink);",
+      onChange: (e) => {
+        selName = e.target.value;
+        hoverCell = null;
+        Object.entries(pillEls).forEach(([k, b]) =>
+          b.classList.toggle("is-active", k === selName)
+        );
+        draw();
+      },
+    });
+    data.runs.forEach((r) => {
+      const opt = el("option", {
+        value: r.name,
+        text: `${r.name} (attn2D ${Math.round(r.attn_2d * 100)}%)`,
+      });
+      if (r.name === selName) opt.selected = true;
+      selDrop.appendChild(opt);
+    });
+    controls.append(pills, selDrop);
+
+    const leftPanel = el("div", { class: "viz-panel" });
+    const leftTitle = el("div", { class: "viz-panel-title" });
+    const attnCanvas = el("canvas", { class: "viz-canvas" });
+    leftPanel.append(leftTitle, attnCanvas);
+
+    const rightPanel = el("div", { class: "viz-panel" });
+    const rightTitle = el("div", { class: "viz-panel-title" });
+    const mlpCanvas = el("canvas", { class: "viz-canvas" });
+    rightPanel.append(rightTitle, mlpCanvas);
+
+    const readout = el("div", { class: "viz-metrics-strip" });
+    stage.innerHTML = "";
+    stage.append(controls, el("div", { class: "viz-split-even" }, [leftPanel, rightPanel]), readout);
+
+    function drawMatrix(canvas, mat, freqs, palette) {
+      const W = 400,
+        H = 310;
+      const ctx = setupCanvas(canvas, W, H);
+      ctx.fillStyle = C.paper;
+      ctx.fillRect(0, 0, W, H);
+
+      const m = freqs.length;
+      const pad = { l: 54, r: 20, t: 36, b: 36 };
+      const size = Math.min(W - pad.l - pad.r, H - pad.t - pad.b);
+      const ox = pad.l + (W - pad.l - pad.r - size) / 2;
+      const oy = pad.t;
+      const cell = size / m;
+
+      // Subtle guide highlighting Row 0 / Col 0 (1-D axes) vs Diagonal (2-D products)
+      for (let i = 0; i < m; i++) {
+        for (let j = 0; j < m; j++) {
+          const x = ox + j * cell;
+          const y = oy + i * cell;
+          const v = mat[i][j];
+          const isAxis = (i === 0) !== (j === 0);
+          const isDiag = i > 0 && i === j;
+          const t = Math.min(1, Math.pow(v / 0.65, 0.72));
+
+          if (i === 0 && j === 0) {
+            ctx.fillStyle = "#EDE8DD";
+          } else if (isAxis) {
+            // Warm teal ramp for 1-D linear sums f(a) or g(b)
+            const r = Math.round(248 - t * (248 - 15));
+            const g = Math.round(246 - t * (246 - 118));
+            const b = Math.round(240 - t * (240 - 110));
+            ctx.fillStyle = `rgb(${r},${g},${b})`;
+          } else if (isDiag) {
+            // Crimson ramp for 2-D bilinear products cos(k(a+b))
+            const r = Math.round(248 - t * (248 - 190));
+            const g = Math.round(246 - t * (246 - 18));
+            const b = Math.round(240 - t * (240 - 60));
+            ctx.fillStyle = `rgb(${r},${g},${b})`;
+          } else {
+            const r = Math.round(248 - t * (248 - 180));
+            const g = Math.round(246 - t * (246 - 83));
+            const b = Math.round(240 - t * (240 - 9));
+            ctx.fillStyle = `rgb(${r},${g},${b})`;
+          }
+          ctx.fillRect(x + 1, y + 1, cell - 2, cell - 2);
+
+          if (isAxis) {
+            ctx.strokeStyle = "rgba(15,118,110,0.22)";
+            ctx.strokeRect(x + 1, y + 1, cell - 2, cell - 2);
+          } else if (isDiag) {
+            ctx.strokeStyle = "rgba(190,18,60,0.28)";
+            ctx.strokeRect(x + 1, y + 1, cell - 2, cell - 2);
+          }
+
+          if (hoverCell && hoverCell.i === i && hoverCell.j === j) {
+            ctx.strokeStyle = C.ink;
+            ctx.lineWidth = 2;
+            ctx.strokeRect(x + 1.5, y + 1.5, cell - 3, cell - 3);
+            ctx.lineWidth = 1;
+          }
+
+          if (i === 0 && j === 0) {
+            ctx.fillStyle = C.faint;
+            ctx.font = "9px 'JetBrains Mono', monospace";
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            ctx.fillText("DC", x + cell / 2, y + cell / 2);
+          } else if (v >= 0.01) {
+            ctx.fillStyle = t > 0.5 ? "#FFFFFF" : C.ink;
+            ctx.font = `${m > 6 ? 9 : 10.5}px 'JetBrains Mono', monospace`;
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            ctx.fillText(`${Math.round(v * 100)}%`, x + cell / 2, y + cell / 2);
+          }
+        }
+      }
+      ctx.textBaseline = "alphabetic";
+
+      // Labels along top (k_b) and left (k_a)
+      ctx.fillStyle = C.muted;
+      ctx.font = "10.5px 'JetBrains Mono', monospace";
+      freqs.forEach((f, idx) => {
+        const lbl = f === 0 ? "0" : String(f);
+        ctx.textAlign = "center";
+        ctx.fillText(lbl, ox + (idx + 0.5) * cell, oy - 8);
+        ctx.textAlign = "right";
+        ctx.fillText(lbl, ox - 8, oy + (idx + 0.5) * cell + 3.5);
+      });
+      ctx.textAlign = "center";
+      ctx.fillStyle = C.muted;
+      ctx.font = "10px 'JetBrains Mono', monospace";
+      ctx.fillText("Frequency k_b (top) vs k_a (left) on (Z/113)* torus", ox + size / 2, H - 10);
+      return { ox, oy, cell, m };
+    }
+
+    let boxL = null,
+      boxR = null;
+
+    function draw() {
+      const r = data.runs.find((x) => x.name === selName) || data.runs[0];
+      const freqs = r.autopsy_freqs;
+      const sumA = r.attn_fourier_grid.flat().reduce((a, b) => a + b, 0);
+      const sumM = r.mlp_fourier_grid.flat().reduce((a, b) => a + b, 0);
+
+      leftTitle.innerHTML = `<span>Attn output (before MLP)</span><span>${pct(sumA)} shown</span>`;
+      rightTitle.innerHTML = `<span>MLP output (after MLP)</span><span>${pct(sumM)} shown</span>`;
+
+      boxL = drawMatrix(attnCanvas, r.attn_fourier_grid, freqs, "attn");
+      boxR = drawMatrix(mlpCanvas, r.mlp_fourier_grid, freqs, "mlp");
+
+      readout.innerHTML = "";
+      let cellLabel = "Hover any (k_a, k_b) cell";
+      let cellVal = "Teal L-shape = 1-D · Crimson diag = 2-D";
+      if (hoverCell && hoverCell.i < freqs.length && hoverCell.j < freqs.length) {
+        const ka = freqs[hoverCell.i],
+          kb = freqs[hoverCell.j];
+        const va = r.attn_fourier_grid[hoverCell.i][hoverCell.j];
+        const vm = r.mlp_fourier_grid[hoverCell.i][hoverCell.j];
+        const kind =
+          ka === 0 && kb === 0
+            ? "DC mean"
+            : ka === 0 || kb === 0
+            ? "1-D linear term"
+            : ka === kb
+            ? "2-D diagonal product"
+            : "Cross term";
+        cellLabel = `Cell (${ka}, ${kb}) · ${kind}`;
+        cellVal = `Attn ${pct(va)} → MLP ${pct(vm)}`;
+      }
+      [
+        ["Run", `${r.name} (${r.act_fn})`],
+        ["Attn 1-D / 2-D", `${Math.round(r.attn_1d * 100)}% / ${Math.round(r.attn_2d * 100)}%`],
+        ["Freeze Attn Acc", pct(r.const_attn_acc)],
+        [cellLabel, cellVal],
+      ].forEach(([lbl, val]) => {
+        readout.appendChild(
+          el("div", { class: "viz-stat" }, [
+            el("div", { class: "viz-stat-label", text: lbl }),
+            el("div", { class: "viz-stat-val", style: "font-size:12px;", text: val }),
+          ])
+        );
+      });
+    }
+
+    function bindHover(canvas, getBox) {
+      canvas.addEventListener("pointermove", (e) => {
+        const box = getBox();
+        if (!box) return;
+        const rect = canvas.getBoundingClientRect();
+        const mx = ((e.clientX - rect.left) / rect.width) * 400;
+        const my = ((e.clientY - rect.top) / rect.height) * 310;
+        const j = Math.floor((mx - box.ox) / box.cell);
+        const i = Math.floor((my - box.oy) / box.cell);
+        if (i >= 0 && i < box.m && j >= 0 && j < box.m) {
+          if (!hoverCell || hoverCell.i !== i || hoverCell.j !== j) {
+            hoverCell = { i, j };
+            draw();
+          }
+        } else if (hoverCell) {
+          hoverCell = null;
+          draw();
+        }
+      });
+      canvas.addEventListener("pointerleave", () => {
+        if (hoverCell) {
+          hoverCell = null;
+          draw();
+        }
+      });
+    }
+
+    bindHover(attnCanvas, () => boxL);
+    bindHover(mlpCanvas, () => boxR);
+    draw();
+  }
+
+  // =========================================================================
   // Registry & Bootloader
   // =========================================================================
 
@@ -2069,6 +2575,8 @@
     "varmod-compare": renderVarmodCompare,
     "lwe-encoders": renderLweEncoders,
     "lwe-phase": renderLwePhase,
+    "activation-migration": renderActivationMigration,
+    "circuit-autopsy": renderCircuitAutopsy,
   };
 
   const dataCache = new Map();

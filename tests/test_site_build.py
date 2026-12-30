@@ -39,11 +39,15 @@ def test_markdown_preserves_latex_underscores_and_viz_embeds():
     assert 'data-src="../data/02-basis-clash-voronoi.json"' in rendered
 
 
-def test_frontmatter_folded_multiline():
-    raw = '---\ntitle: "Hello"\nlesson: >\n  Line one\n  line two.\n---\nBody text.\n'
+def test_frontmatter_folded_and_literal_multiline():
+    raw = (
+        '---\ntitle: "Hello"\nlesson: >\n  Line one\n  line two.\n'
+        "repro: |\n  cmd1 --flag\n  cmd2 \\\n    --out foo.png\n---\nBody text.\n"
+    )
     meta, body = parse_frontmatter(raw)
     assert meta["title"] == "Hello"
     assert meta["lesson"] == "Line one line two."
+    assert meta["repro"] == "cmd1 --flag\ncmd2 \\\n  --out foo.png"
     assert body.strip() == "Body text."
 
 
@@ -53,7 +57,7 @@ def test_full_site_build_assets_and_og_integrity(tmp_path):
         out_dir=tmp_path,
         base_url="https://example.github.io/crypto-interp",
     )
-    assert res["n_notes"] == 4
+    assert res["n_notes"] == 5
     assert (tmp_path / "index.html").is_file()
     assert (tmp_path / ".nojekyll").is_file()
 
@@ -63,6 +67,22 @@ def test_full_site_build_assets_and_og_integrity(tmp_path):
         index_html
     )
     assert (tmp_path / "og" / "board.png").is_file()
+
+    # Cross-lab graph linking: Lab 5 builds on Lab 1, Lab 1 automatically shows Lab 5 backlink,
+    # and inline "Lab 1" mentions in Lab 5 prose are auto-linked.
+    lab1_html = (tmp_path / "notes" / "01-cyclic-clocks-and-helpers.html").read_text(
+        encoding="utf-8"
+    )
+    lab5_html = (tmp_path / "notes" / "05-platonic-clocks-circuit-migration.html").read_text(
+        encoding="utf-8"
+    )
+    assert "Built on by" in lab1_html
+    assert 'href="05-platonic-clocks-circuit-migration.html"' in lab1_html
+    assert "Builds on" in lab5_html
+    assert 'class="lab-ref" href="01-cyclic-clocks-and-helpers.html"' in lab5_html
+    assert 'class="sidenote"' in lab5_html
+    assert 'class="margin-toc"' in lab5_html
+    assert 'data-parents="01-cyclic-clocks-and-helpers"' in index_html
 
     for idx, slug in enumerate(res["slugs"], start=1):
         note_path = tmp_path / "notes" / f"{slug}.html"
