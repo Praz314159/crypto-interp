@@ -73,3 +73,91 @@ def recovery(lwe, title: str = ""):
     fig.suptitle(head, fontsize=11)
     fig.tight_layout()
     return fig
+
+
+def phase_diagram(df, title: str = ""):
+    """Four-panel ``(hamming_weight × sigma)`` LWE phase diagram from ``lwe_recovery.over(pop)``.
+
+    Panels:
+      1. Hard-argmax SALSA differential secret recovery (``k/n`` seeds).
+      2. Soft circular-phasor differential secret recovery (unbiased under blur).
+      3. Denoised ``<a, s> mod q`` test accuracy.
+      4. Peak attention-head focus excess onto active secret coordinates
+         (``max_head_secret_mass − h / dim``).
+    """
+    hs = sorted(df["hamming_weight"].unique())
+    sigs = sorted(df["sigma"].unique())
+    nh, ns = len(hs), len(sigs)
+
+    rec_grid = np.full((nh, ns), np.nan)
+    soft_grid = np.full((nh, ns), np.nan)
+    acc_grid = np.full((nh, ns), np.nan)
+    attn_grid = np.full((nh, ns), np.nan)
+    counts = np.zeros((nh, ns), dtype=int)
+    hits = np.zeros((nh, ns), dtype=int)
+    soft_hits = np.zeros((nh, ns), dtype=int)
+
+    for i, h in enumerate(hs):
+        for j, s in enumerate(sigs):
+            sub = df[(df["hamming_weight"] == h) & (df["sigma"] == s)]
+            if sub.empty:
+                continue
+            counts[i, j] = len(sub)
+            hits[i, j] = int(sub["secret_recovered"].astype(bool).sum())
+            rec_grid[i, j] = hits[i, j] / counts[i, j]
+            if "soft_secret_recovered" in sub.columns:
+                soft_hits[i, j] = int(sub["soft_secret_recovered"].astype(bool).sum())
+                soft_grid[i, j] = soft_hits[i, j] / counts[i, j]
+            else:
+                soft_hits[i, j] = hits[i, j]
+                soft_grid[i, j] = rec_grid[i, j]
+            acc_grid[i, j] = float(sub["test_noiseless_acc"].mean())
+            if "max_head_secret_mass" in sub.columns and sub["max_head_secret_mass"].notna().any():
+                chance = float(h) / float(sub["dim"].iloc[0])
+                attn_grid[i, j] = float(sub["max_head_secret_mass"].mean()) - chance
+
+    fig, axes = plt.subplots(1, 4, figsize=(20, 4.6))
+    panels = [
+        (axes[0], rec_grid, "RdYlGn", 0.0, 1.0, "Hard-argmax recovery"),
+        (axes[1], soft_grid, "RdYlGn", 0.0, 1.0, "Soft circular-phasor recovery"),
+        (axes[2], acc_grid, "viridis", 0.0, 1.0, "Denoised <a, s> test acc"),
+        (axes[3], attn_grid, "coolwarm", -0.2, 0.6, "Peak head attn excess (vs h/n)"),
+    ]
+    for idx, (ax, grid, cmap, vmin, vmax, sub_title) in enumerate(panels):
+        im = ax.imshow(grid, cmap=cmap, vmin=vmin, vmax=vmax, aspect="auto", origin="lower")
+        ax.set_xticks(np.arange(ns))
+        ax.set_xticklabels([f"{s:g}" for s in sigs])
+        ax.set_yticks(np.arange(nh))
+        ax.set_yticklabels([str(int(h)) for h in hs])
+        ax.set(xlabel="noise std σ", ylabel="secret Hamming weight h", title=sub_title)
+        for i in range(nh):
+            for j in range(ns):
+                if counts[i, j] == 0:
+                    continue
+                if idx == 0:
+                    txt = f"{hits[i, j]}/{counts[i, j]}"
+                elif idx == 1:
+                    txt = f"{soft_hits[i, j]}/{counts[i, j]}"
+                elif idx == 2:
+                    txt = f"{100 * acc_grid[i, j]:.0f}%"
+                else:
+                    val = attn_grid[i, j]
+                    txt = "—" if np.isnan(val) else f"{val:+.2f}"
+                mid = 0.5 * (vmin + vmax)
+                if idx in (0, 1):
+                    tcol = "black" if (not np.isnan(grid[i, j]) and grid[i, j] >= 0.35) else "white"
+                elif idx == 2:
+                    tcol = "black" if (not np.isnan(grid[i, j]) and grid[i, j] > mid) else "white"
+                else:
+                    tcol = "black"
+                ax.text(
+                    j, i, txt, ha="center", va="center", fontsize=9, fontweight="bold", color=tcol
+                )
+        plt.colorbar(im, ax=ax, shrink=0.85)
+
+    q_val = int(df["q"].iloc[0]) if len(df) else 0
+    n_val = int(df["dim"].iloc[0]) if len(df) else 0
+    head = f"{title} LWE phase boundary (q={q_val}, dim={n_val})".strip()
+    fig.suptitle(head, fontsize=11)
+    fig.tight_layout()
+    return fig

@@ -229,6 +229,11 @@ def _lwe_recovery(pop, args):
     return lwe.recovery(M.lwe_recovery.at(run.latest()), run.id)
 
 
+@recipe("lwe-phase-diagram", "population LWE (h x sigma) recovery, accuracy, and attention cliff")
+def _lwe_phase_diagram(pop, args):
+    return lwe.phase_diagram(M.lwe_recovery.over(pop), args.title or "")
+
+
 @recipe("walkthrough", "one forward pass (--a, --b) through clocks, clusters and logits")
 def _walkthrough(pop, args):
     from ..interp import Session

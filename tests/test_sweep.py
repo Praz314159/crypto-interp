@@ -139,3 +139,25 @@ def test_legacy_manifest_missing_new_default_fields_still_matches(experiment):
 
     states, _ = _status(root)
     assert states["m8_wd1_s1"] == "finished"
+
+
+def test_task_params_double_underscore_overrides_and_sweep():
+    from crypto_interp.training.sweep import with_overrides
+
+    base = ExperimentConfig(
+        task="lwe",
+        modulus=29,
+        task_params={"dim": 7, "hamming_weight": 2, "sigma": 0.0},
+    )
+    sw = Sweep.grid(
+        seeds=2,
+        tag="h{task_params__hamming_weight}_sig{task_params__sigma:g}_s{seed}",
+        task_params__hamming_weight=[2, 3],
+        task_params__sigma=[0.0, 0.5],
+    )
+    assert len(sw) == 8
+    runs = list(sw)
+    assert runs[0].tag == "h2_sig0_s1"
+    updated = with_overrides(base, {"task_params__hamming_weight": 4, "task_params__sigma": 1.5})
+    assert updated.task_params == {"dim": 7, "hamming_weight": 4, "sigma": 1.5}
+    assert base.task_params["hamming_weight"] == 2  # original config untouched

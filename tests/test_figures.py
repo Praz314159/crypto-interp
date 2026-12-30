@@ -220,6 +220,7 @@ def test_generalized_measure_figures_render():
     lwe = LWERecovery(
         q=13,
         dim=4,
+        hamming_weight=2,
         sigma=0.5,
         train_acc=0.92,
         test_acc=0.74,
@@ -232,12 +233,34 @@ def test_generalized_measure_figures_render():
         mean_confidence=0.96,
         true_secret=(1, 0, 12, 0),
         recovered_secret=(1, 0, 12, 0),
+        soft_secret_recovered=True,
+        soft_coord_accuracy=1.0,
+        soft_support_recall=1.0,
+        soft_recovered_secret=(1, 0, 12, 0),
         we_top_freq=1,
         we_top_freq_share=0.82,
         we_secret_freq_share=0.82,
+        attn_secret_mass=0.72,
+        max_head_secret_mass=0.91,
         coord_confidence=np.array([0.95, 0.98, 0.94, 0.97]),
         diff_hist=np.full((4, 13), 1.0 / 13.0),
         we_spectrum=np.array([0.82, 0.05, 0.04, 0.03, 0.03, 0.03]),
+        attn_coord_profile=np.array([0.36, 0.14, 0.36, 0.14]),
+    )
+    phase_df = pd.DataFrame(
+        [
+            {
+                "q": 29,
+                "dim": 7,
+                "hamming_weight": h,
+                "sigma": s,
+                "secret_recovered": (h <= 3 and s <= 1.0),
+                "test_noiseless_acc": 0.95 if (h <= 3 and s <= 1.0) else 0.05,
+                "max_head_secret_mass": 0.85 if (h <= 3 and s <= 1.0) else h / 7.0,
+            }
+            for h in (2, 3, 4)
+            for s in (0.0, 0.5, 1.0)
+        ]
     )
 
     for fig in (
@@ -245,6 +268,7 @@ def test_generalized_measure_figures_render():
         vmfig.accuracy_by_modulus(vm, "demo"),
         bfig.routing(vb, "demo"),
         lfig.recovery(lwe, "demo"),
+        lfig.phase_diagram(phase_df, "demo"),
     ):
         assert fig.axes
         matplotlib.pyplot.close(fig)
