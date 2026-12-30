@@ -207,11 +207,11 @@ def _render_inline(text: str) -> str:
     )
     # 3. Escape remaining HTML characters
     text = html.escape(text)
-    # 4. Links [label](url)
+    # 4. Links [label](url) (text is already html.escape()'d above)
     text = re.sub(
         r"\[([^\]]+)\]\(([^)]+)\)",
         lambda m: (
-            f'<a href="{html.escape(m.group(2), quote=True)}"'
+            f'<a href="{m.group(2)}"'
             + (
                 ' target="_blank" rel="noopener"'
                 if m.group(2).startswith(("http://", "https://"))

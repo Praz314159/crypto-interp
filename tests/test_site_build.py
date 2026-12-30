@@ -80,6 +80,11 @@ def test_full_site_build_assets_and_og_integrity(tmp_path):
     assert 'href="05-platonic-clocks-circuit-migration.html"' in lab1_html
     assert "Builds on" in lab5_html
     assert 'class="lab-ref" href="01-cyclic-clocks-and-helpers.html"' in lab5_html
+    lab3_html = (tmp_path / "notes" / "03-vernier-corkscrew-rns.html").read_text(encoding="utf-8")
+    assert (
+        'href="https://arxiv.org/abs/2502.00873" target="_blank" rel="noopener"'
+        ">Kantamneni &amp; Tegmark, 2025</a>"
+    ) in lab3_html
     assert 'class="sidenote"' in lab5_html
     assert 'class="margin-toc"' in lab5_html
     assert 'data-parents="01-cyclic-clocks-and-helpers"' in index_html

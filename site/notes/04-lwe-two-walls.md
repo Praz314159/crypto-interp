@@ -28,7 +28,7 @@ Lattice-based post-quantum cryptography rests heavily on the hardness of Learnin
 
 $$b \equiv \langle a, s \rangle + e \pmod q, \qquad e \sim \operatorname{round}(\mathcal{N}(0, \sigma^2)),$$
 
-recover the secret vector $s \in \mathbb{Z}_q^n$. Starting with SALSA and SALSA-FRESCA, small transformers trained directly on $(a, b)$ pairs were shown to recover sparse ternary secrets ($s \in \{-1, 0, +1\}^n$ of Hamming weight $h \ll n$) in some regimes while collapsing abruptly as noise $\sigma$ or secret weight $h$ grows.[^1]
+recover the secret vector $s \in \mathbb{Z}_q^n$. Starting with [SALSA](https://arxiv.org/abs/2207.04785) and [SALSA-FRESCA](https://arxiv.org/abs/2402.01082), small transformers trained directly on $(a, b)$ pairs were shown to recover sparse ternary secrets ($s \in \{-1, 0, +1\}^n$ of Hamming weight $h \ll n$) in some regimes while collapsing abruptly as noise $\sigma$ or secret weight $h$ grows.[^1]
 
 Across 56 trained models on $q = 29$, dimension $n = 7$, quenched discrete Gaussian noise, and $N = 20{,}000$ samples (Experiments `011` and `012`), we opened the black box with `crypto_interp`. Instead of one mystery boundary, we found three cleanly separable walls—and one turned out not to be a wall at all.
 
@@ -88,6 +88,6 @@ We ran four single-factor causal interventions on the exact failing noiseless ba
 
 Doubling heads, adding a third layer, or doubling MLP width barely moves test accuracy—every capacity increase still memorizes the 12,000 training pairs and fails on test. Simply tripling the sample budget to $N = 60{,}000$ without adding a single parameter eliminates overfitting immediately (train loss 3.23, test loss 3.26 vs. chance $\ln 29 = 3.37$) and snaps attention onto the exact five secret coordinates at 98.4% by step 6,000.
 
-[^1]: Wenger et al. (2022) introduced SALSA; Li et al. (2023) and Stevens et al. (2024) extended neural LWE attacks in SALSA-VERDE and SALSA-FRESCA using angular encodings and larger architectures.
+[^1]: [Wenger et al. (2022)](https://arxiv.org/abs/2207.04785) introduced SALSA; [Li et al. (2023)](https://arxiv.org/abs/2306.11641) and [Stevens et al. (2024)](https://arxiv.org/abs/2402.01082) extended neural LWE attacks in SALSA-VERDE and SALSA-FRESCA using angular encodings and larger architectures.
 [^2]: Standard SALSA differential voting sets $\hat{s}_j = \operatorname{mode}_a(\arg\max f(a + e_j) - \arg\max f(a)) \bmod q$. `max_head_secret_mass` measures the peak single-head attention placed by the equals query token directly onto the $h$ active coordinates of $s$.
-[^3]: On the $h$-parity statistical-query sample barrier for SGD, see Barak et al. (2022) and Abbe et al. (2023).
+[^3]: On the $h$-parity statistical-query sample barrier for SGD, see [Barak et al. (2022)](https://arxiv.org/abs/2207.08799) and [Abbe et al. (2023)](https://arxiv.org/abs/2302.11055).

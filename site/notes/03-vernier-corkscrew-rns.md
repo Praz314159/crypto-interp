@@ -75,4 +75,4 @@ Even on the exact same integer tokens $\{0, \dots, 35\}$ and the exact same modu
 
 [^1]: All 12 runs in `010_varmod_vernier_helix` use $d_{\text{model}} = 64$, $d_{\text{mlp}} = 256$, 4 heads, 20,000 steps, and 60% train on seen moduli with $\{11, 17, 23, 29\}$ held out 100%.
 [^2]: Computed by `measures.vernier_helix`, which scans continuous real periods via linear-orthogonalized 3-D helix regression plus golden-section refinement alongside small-modulus RNS ANOVA $R^2$.
-[^3]: Helical integer representations have also been observed in pretrained LLMs (Zhou et al., 2024; Kantamneni & Tegmark, 2025). Stripped down to a 1-layer model trained from scratch, we see why the helix forms: it is the minimal low-rank geometry for ordered addition with one wrap-around comparison.
+[^3]: Helical integer representations have also been observed in pretrained LLMs ([Zhou et al., 2024](https://arxiv.org/abs/2406.03445); [Kantamneni & Tegmark, 2025](https://arxiv.org/abs/2502.00873)). Stripped down to a 1-layer model trained from scratch, we see why the helix forms: it is the minimal low-rank geometry for ordered addition with one wrap-around comparison.
