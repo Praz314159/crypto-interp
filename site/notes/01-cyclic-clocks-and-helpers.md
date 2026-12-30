@@ -68,6 +68,6 @@ Across all 48 grokked models spanning three primes, 37 out of 37 detected in-sup
 
 Cyclic clocks are remarkably natural for a single group operation—addition or multiplication. The geometry breaks down as soon as one network must combine both operations in a prime field (Lab 2), leave fixed moduli behind (Lab 3), or lose ReLU's quadratic term (Lab 5).
 
-[^1]: See Nanda et al. (2023) on modular addition clocks, Zhong et al. (2023) on clock vs. pizza circuits, and Gromov (2023) on quadratic MLPs.
+[^1]: See [Nanda et al. (2023)](https://arxiv.org/abs/2301.05217) on modular addition clocks, [Zhong et al. (2023)](https://arxiv.org/abs/2306.17844) on clock vs. pizza circuits, [Gromov (2023)](https://arxiv.org/abs/2301.02679) on quadratic MLPs, and [Nguyen (2026)](https://arxiv.org/abs/2606.17399) on discrete-log clocks for modular multiplication.
 [^2]: Trained on $p = 113$ ($n = 112 = 2^4 \cdot 7$) with $d_{\text{model}} = 24$, $d_{\text{mlp}} = 32$, reaching test loss $2 \times 10^{-4}$. `measures.helpers` ablates each $\chi_k$ from $W_E$ and locates the dominant Fourier frequency destroyed in the logits.
-[^3]: A closely related mechanism for ReLU harmonic cancellation was recently formalized by Nguyen (2026). In Lab 5 we causally test this quadratic origin by replacing ReLU with $x^2$, GELU, and strictly odd $\tanh$.
+[^3]: You can verify this analytic width tradeoff directly with `crypto-interp figure helper-fvu` (`crypto_interp.theory.relu_harmonics`). In Lab 5 we causally test the quadratic origin by replacing ReLU with $x^2$, GELU, and strictly odd $\tanh$.

@@ -36,7 +36,7 @@ Restricted to the active character set $\{0\} \cup K$, these tiny Fourier matric
 
 Toggle through the four representative seeds above to watch the handoff shift:
 
-- **Quadratic $x^2$ and ReLU** follow the standard Nanda et al. (2023) circuit. Attention simply copies $a$ and $b$ linearly, producing a bright teal L-shape along Row 0 and Column 0, and the MLP clears the axes to zero while creating the crimson diagonal.
+- **Quadratic $x^2$ and ReLU** follow the standard [Nanda et al. (2023)](https://arxiv.org/abs/2301.05217) circuit. Attention simply copies $a$ and $b$ linearly, producing a bright teal L-shape along Row 0 and Column 0, and the MLP clears the axes to zero while creating the crimson diagonal.
 - **GELU** splits the work into a hybrid, lighting up both the teal L-shape and the crimson diagonal simultaneously inside Attention's output before the MLP finishes the product.
 - **Strictly odd $\tanh$** abandons MLP multiplication altogether. The teal L-shape disappears (0–2%), and the crimson diagonal is already blazing inside Attention's output before the MLP runs. Passing through $\tanh$ then acts almost monotonically ($|\operatorname{corr}(\text{pre}, \text{post})| = 0.89\text{–}0.94$), sharpening Attention's cosine waves into crisp peaks.[^3]
 
