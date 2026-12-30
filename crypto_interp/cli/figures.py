@@ -10,7 +10,20 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from .. import measures as M
-from ..figures import characters, clock, errors, groups, kernel, noise, populations, theory
+from ..figures import (
+    bridge,
+    characters,
+    clock,
+    errors,
+    groups,
+    kernel,
+    lwe,
+    noise,
+    populations,
+    theory,
+    varmod,
+    vernier,
+)
 
 RECIPES: dict[str, tuple[str, Callable]] = {}
 
@@ -190,6 +203,30 @@ def _fourier2d(pop, args):
 def _noise_classes(pop, args):
     run = _one(pop)
     return noise.classes(M.noise_modes.at(run.latest()), run.id)
+
+
+@recipe("vernier-helix", "one run's Vernier period spectrum, RNS ANOVA R², and off-helix residuals")
+def _vernier_helix(pop, args):
+    run = _one(pop)
+    return vernier.helix_profile(M.vernier_helix.at(run.latest()), run.id)
+
+
+@recipe("varmod-accuracy", "one run's per-modulus exact and ±1/±2 generalization")
+def _varmod_accuracy(pop, args):
+    run = _one(pop)
+    return varmod.accuracy_by_modulus(M.varmod_accuracy.at(run.latest()), run.id)
+
+
+@recipe("voronoi-bridge", "one run's bridge slot usage, routing entropy, and FMA product purity")
+def _voronoi_bridge(pop, args):
+    run = _one(pop)
+    return bridge.routing(M.voronoi_bridge.at(run.latest()), run.id)
+
+
+@recipe("lwe-recovery", "one run's SALSA differential secret recovery and W_E spectral alignment")
+def _lwe_recovery(pop, args):
+    run = _one(pop)
+    return lwe.recovery(M.lwe_recovery.at(run.latest()), run.id)
 
 
 @recipe("walkthrough", "one forward pass (--a, --b) through clocks, clusters and logits")

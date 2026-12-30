@@ -158,3 +158,93 @@ def test_population_and_theory_figures_render():
     ):
         assert fig.axes
         matplotlib.pyplot.close(fig)
+
+
+def test_generalized_measure_figures_render():
+    from crypto_interp.figures import bridge as bfig
+    from crypto_interp.figures import lwe as lfig
+    from crypto_interp.figures import varmod as vmfig
+    from crypto_interp.figures import vernier as vfig
+    from crypto_interp.measures import (
+        LWERecovery,
+        VarModAccuracy,
+        VernierHelix,
+        VoronoiBridge,
+    )
+
+    vh = VernierHelix(
+        n_values=36,
+        dominant_period=40.0,
+        dominant_r2=0.95,
+        helix_r2=0.99,
+        linear_r2=0.04,
+        broadband_floor=0.01,
+        pc12_var=0.95,
+        pc123_var=0.99,
+        effective_rank=2.1,
+        rns_moduli=(2, 3, 4, 5, 6, 7),
+        top_rns_modulus=3,
+        top_rns_r2=0.4,
+        periods=np.geomspace(2.0, 72.0, 60),
+        period_r2=np.linspace(0.1, 0.95, 60),
+        rns_r2=np.array([0.1, 0.4, 0.2, 0.15, 0.2, 0.18]),
+        off_plane_norm=np.linspace(0.01, 0.1, 36),
+        pca_var_ratio=np.array([0.55, 0.40, 0.04, 0.01]),
+    )
+    vm = VarModAccuracy(
+        train_acc=0.99,
+        seen_test_acc=0.97,
+        holdout_acc=0.88,
+        holdout_within_1=0.96,
+        holdout_within_2=0.99,
+        moduli=(5, 6, 7, 8, 9, 10, 11),
+        holdout_moduli=(7, 11),
+        acc_by_modulus=np.array([0.98, 0.97, 0.86, 0.96, 0.97, 0.95, 0.90]),
+        within1_by_modulus=np.array([1.0, 0.99, 0.95, 0.99, 0.99, 0.98, 0.97]),
+        within2_by_modulus=np.ones(7),
+        is_holdout=np.array([False, False, True, False, False, False, True]),
+    )
+    vb = VoronoiBridge(
+        n_slots=16,
+        active_slots=12,
+        active_fraction=0.75,
+        mean_entropy=0.2,
+        normalized_entropy=0.07,
+        mean_max_weight=0.94,
+        effective_slots=11.5,
+        product_purity=0.99,
+        product_nmi=0.98,
+        slot_usage=np.linspace(0.12, 0.0, 16),
+        mean_slot_weight=np.linspace(0.11, 0.01, 16),
+    )
+    lwe = LWERecovery(
+        q=13,
+        dim=4,
+        sigma=0.5,
+        train_acc=0.92,
+        test_acc=0.74,
+        test_noiseless_acc=0.99,
+        test_within_1=1.0,
+        test_within_2=1.0,
+        secret_recovered=True,
+        coord_accuracy=1.0,
+        support_recall=1.0,
+        mean_confidence=0.96,
+        true_secret=(1, 0, 12, 0),
+        recovered_secret=(1, 0, 12, 0),
+        we_top_freq=1,
+        we_top_freq_share=0.82,
+        we_secret_freq_share=0.82,
+        coord_confidence=np.array([0.95, 0.98, 0.94, 0.97]),
+        diff_hist=np.full((4, 13), 1.0 / 13.0),
+        we_spectrum=np.array([0.82, 0.05, 0.04, 0.03, 0.03, 0.03]),
+    )
+
+    for fig in (
+        vfig.helix_profile(vh, "demo"),
+        vmfig.accuracy_by_modulus(vm, "demo"),
+        bfig.routing(vb, "demo"),
+        lfig.recovery(lwe, "demo"),
+    ):
+        assert fig.axes
+        matplotlib.pyplot.close(fig)

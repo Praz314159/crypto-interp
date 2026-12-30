@@ -295,3 +295,55 @@ def test_generalized_measures_cache_over_and_cli(tmp_path, capsys):
     cli_main(["measure", "lwe_recovery", "--run", str(lwe_dir)])
     out = capsys.readouterr().out
     assert "test_noiseless_acc" in out and "secret_recovered" in out
+
+    # CLI figure recipes render PNGs cleanly for all four new figures
+    import matplotlib
+
+    matplotlib.use("Agg")
+    for recipe, run_dir in [
+        ("vernier-helix", var_dir),
+        ("varmod-accuracy", var_dir),
+        ("voronoi-bridge", fma_dir),
+        ("lwe-recovery", lwe_dir),
+    ]:
+        png = tmp_path / f"{recipe}.png"
+        cli_main(["figure", recipe, "--run", str(run_dir), "--out", str(png)])
+        assert png.stat().st_size > 0, recipe
+
+
+@pytest.mark.parametrize(
+    "exp_name",
+    [
+        "009_fma_voronoi_bridge",
+        "010_varmod_vernier_helix",
+        "011_lwe_spectral_folding",
+    ],
+)
+def test_new_experiment_configs_and_sweeps_are_valid(exp_name):
+    import importlib.util
+    from pathlib import Path
+
+    from crypto_interp.training.sweep import with_overrides
+
+    repo = Path(__file__).resolve().parents[1]
+    path = repo / "experiments" / exp_name / "config.py"
+    spec = importlib.util.spec_from_file_location(f"test_{exp_name}", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    assert len(mod.SWEEP) > 0
+    seen_cells = set()
+    for run in mod.SWEEP:
+        cfg = with_overrides(mod.CONFIG, run.overrides)
+        cell_key = tuple((k, v) for k, v in sorted(run.overrides.items()) if k != "seed")
+        if cell_key in seen_cells:
+            continue
+        seen_cells.add(cell_key)
+        task = TaskSpec(cfg.task, cfg.modulus, cfg.frac_train, cfg.seed, params=cfg.task_params)
+        struct = task.structure()
+        d_vocab = struct.n_values + 1
+        model_dict = {**cfg.to_checkpoint_dict(), "d_vocab": d_vocab}
+        if model_dict.get("embed_type") == "angular" and model_dict.get("embed_modulus") is None:
+            model_dict["embed_modulus"] = cfg.modulus
+        model = Transformer(TransformerConfig.from_dict(model_dict))
+        assert sum(p.numel() for p in model.parameters()) > 0
