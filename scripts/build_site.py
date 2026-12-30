@@ -15,6 +15,7 @@ import argparse
 import html
 import re
 import shutil
+import textwrap
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -63,6 +64,7 @@ class Note:
     lesson: str
     metric: str
     experiments: list[str]
+    builds_on: list[str]
     thumb: str
     og: str
     repro: str
@@ -86,23 +88,42 @@ def parse_frontmatter(text: str) -> tuple[dict[str, str], str]:
     body = text[end + 5 :].lstrip("\n")
 
     meta: dict[str, str] = {}
+    literal_lines: dict[str, list[str]] = {}
     current_key: str | None = None
+    current_style: str | None = None
     for line in raw_meta.splitlines():
-        if not line.strip() or line.lstrip().startswith("#"):
+        if not line.strip():
+            if current_key is not None and current_style == "literal":
+                literal_lines[current_key].append("")
+            continue
+        if line.lstrip().startswith("#") and current_style != "literal":
             continue
         if line.startswith((" ", "\t")) and current_key is not None:
-            meta[current_key] = (meta[current_key] + " " + line.strip()).strip()
+            if current_style == "literal":
+                literal_lines[current_key].append(line)
+            else:
+                meta[current_key] = (meta[current_key] + " " + line.strip()).strip()
             continue
         if ":" in line:
             k, v = line.split(":", 1)
             key = k.strip()
             val = v.strip()
-            if val in (">", "|", ">-", "|-"):
+            if val in ("|", "|-"):
                 val = ""
-            elif len(val) >= 2 and val[0] == val[-1] and val[0] in ('"', "'"):
-                val = val[1:-1]
+                current_style = "literal"
+                literal_lines[key] = []
+            elif val in (">", ">-"):
+                val = ""
+                current_style = "folded"
+            else:
+                current_style = None
+                if len(val) >= 2 and val[0] == val[-1] and val[0] in ('"', "'"):
+                    val = val[1:-1]
             meta[key] = val
             current_key = key
+
+    for key, lines in literal_lines.items():
+        meta[key] = textwrap.dedent("\n".join(lines)).strip("\n")
     return meta, body
 
 
@@ -117,6 +138,45 @@ _UL_RE = re.compile(r"^\s*[-*]\s+(.*)$")
 _OL_RE = re.compile(r"^\s*\d+\.\s+(.*)$")
 _HR_RE = re.compile(r"^\s*(?:---|\*\*\*|___)\s*$")
 _TABLE_SEP_RE = re.compile(r"^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)+\|?\s*$")
+_FN_DEF_RE = re.compile(r"^\[\^([a-zA-Z0-9_-]+)\]:\s*(.*)$")
+_FN_REF_RE = re.compile(r"\[\^([a-zA-Z0-9_-]+)\]")
+
+
+def _extract_footnotes(md: str) -> tuple[str, dict[str, str]]:
+    """Strip standard Markdown footnote definitions ``[^id]: ...`` for Tufte sidenotes."""
+    lines = md.splitlines()
+    kept: list[str] = []
+    defs: dict[str, str] = {}
+    i = 0
+    n = len(lines)
+    in_fence = False
+    while i < n:
+        line = lines[i]
+        if line.strip().startswith("```"):
+            in_fence = not in_fence
+            kept.append(line)
+            i += 1
+            continue
+        if not in_fence:
+            m = _FN_DEF_RE.match(line)
+            if m:
+                fid = m.group(1)
+                parts = [m.group(2).strip()] if m.group(2).strip() else []
+                i += 1
+                while i < n and (lines[i].startswith(("  ", "\t")) or not lines[i].strip()):
+                    if not lines[i].strip():
+                        # Stop if next non-blank line isn't an indented continuation
+                        if i + 1 < n and lines[i + 1].startswith(("  ", "\t")):
+                            i += 1
+                            continue
+                        break
+                    parts.append(lines[i].strip())
+                    i += 1
+                defs[fid] = " ".join(parts)
+                continue
+        kept.append(line)
+        i += 1
+    return "\n".join(kept), defs
 
 
 def _slugify(text: str) -> str:
@@ -182,8 +242,46 @@ def _split_table_row(line: str) -> list[str]:
     return [c.strip() for c in stripped.split("|")]
 
 
-def markdown_to_html(md: str) -> str:
-    """Convert standard Markdown with LaTeX math and ``viz:`` embeds to clean HTML."""
+def markdown_to_html(md: str, *, _footnotes: dict[str, str] | None = None) -> str:
+    """Convert standard Markdown with LaTeX math, Tufte sidenotes, and ``viz:`` embeds to HTML."""
+    if _footnotes is None:
+        md, footnotes = _extract_footnotes(md)
+    else:
+        footnotes = _footnotes
+    sn_numbers: dict[str, int] = {}
+
+    def _attach_sidenotes(block_html: str) -> str:
+        if not footnotes or "[^" not in block_html:
+            return block_html
+        found_ids: list[str] = []
+
+        def _repl(m: re.Match[str]) -> str:
+            fid = m.group(1)
+            if fid not in footnotes:
+                return m.group(0)
+            if fid not in sn_numbers:
+                sn_numbers[fid] = len(sn_numbers) + 1
+            num = sn_numbers[fid]
+            if fid not in found_ids:
+                found_ids.append(fid)
+            return f'<sup class="sn-ref" id="snref-{num}">{num}</sup>'
+
+        updated = _FN_REF_RE.sub(_repl, block_html)
+        if not found_ids:
+            return block_html
+        notes_html = "".join(
+            f'<aside class="sidenote" id="sn-{sn_numbers[fid]}">'
+            f'<span class="sn-num">{sn_numbers[fid]}.</span> '
+            f"{_render_inline(footnotes[fid])}</aside>"
+            for fid in found_ids
+        )
+        return (
+            '<div class="tufte-row">'
+            f'<div class="tufte-main">{updated}</div>'
+            f'<div class="tufte-margin">{notes_html}</div>'
+            "</div>"
+        )
+
     lines = md.splitlines()
     out: list[str] = []
     i = 0
@@ -286,8 +384,8 @@ def markdown_to_html(md: str) -> str:
                 content = lines[i].strip()[1:]
                 bq_lines.append(content[1:] if content.startswith(" ") else content)
                 i += 1
-            inner = markdown_to_html("\n".join(bq_lines))
-            out.append(f"<blockquote>{inner}</blockquote>")
+            inner = markdown_to_html("\n".join(bq_lines), _footnotes={})
+            out.append(_attach_sidenotes(f"<blockquote>{inner}</blockquote>"))
             continue
 
         # GFM Table
@@ -345,7 +443,7 @@ def markdown_to_html(md: str) -> str:
                     item_parts.append(lines[i].strip())
                     i += 1
                 items.append(f"<li>{_render_inline(' '.join(item_parts))}</li>")
-            out.append(f"<ul>{''.join(items)}</ul>")
+            out.append(_attach_sidenotes(f"<ul>{''.join(items)}</ul>"))
             continue
 
         # Ordered list
@@ -365,7 +463,7 @@ def markdown_to_html(md: str) -> str:
                     item_parts.append(lines[i].strip())
                     i += 1
                 items.append(f"<li>{_render_inline(' '.join(item_parts))}</li>")
-            out.append(f"<ol>{''.join(items)}</ol>")
+            out.append(_attach_sidenotes(f"<ol>{''.join(items)}</ol>"))
             continue
 
         # Paragraph
@@ -387,7 +485,7 @@ def markdown_to_html(md: str) -> str:
                 break
             para_lines.append(s)
             i += 1
-        out.append(f"<p>{_render_inline(' '.join(para_lines))}</p>")
+        out.append(_attach_sidenotes(f"<p>{_render_inline(' '.join(para_lines))}</p>"))
 
     return "\n".join(out)
 
@@ -487,6 +585,20 @@ def _thumb_svg(kind: str) -> str:
             'stroke-width="1.6" stroke-dasharray="2.5 2"/>'
             "</svg>"
         )
+    if kind == "migrate":
+        # Two stacked blocks (Attn top, MLP bottom) with crimson arrow routing × upward
+        return (
+            '<svg viewBox="0 0 100 100" class="tile-glyph" aria-hidden="true">'
+            '<rect x="18" y="18" width="64" height="22" rx="4" fill="#FFE4E6" '
+            'stroke="#BE123C" stroke-width="1.4"/>'
+            '<rect x="18" y="60" width="64" height="22" rx="4" fill="#E6F4F1" '
+            'stroke="#0F766E" stroke-width="1.4"/>'
+            '<line x1="50" y1="58" x2="50" y2="44" stroke="#BE123C" stroke-width="2"/>'
+            '<polygon points="50,41 45,48 55,48" fill="#BE123C"/>'
+            '<circle cx="34" cy="29" r="3" fill="#BE123C"/>'
+            '<circle cx="66" cy="71" r="3" fill="#0F766E"/>'
+            "</svg>"
+        )
     # Clean minimalist fallback specimen glyph for quick 3-minute labs without custom SVG
     return (
         '<svg viewBox="0 0 100 100" class="tile-glyph" aria-hidden="true">'
@@ -502,6 +614,8 @@ def _domain_color(domain: str) -> str:
     d = domain.lower()
     if "field" in d:
         return "#B45309"
+    if "architecture" in d:
+        return "#BE123C"
     if "variable" in d:
         return "#0F766E"
     if "lwe" in d:
@@ -535,7 +649,80 @@ def _og_meta(title: str, description: str, url: str, image_url: str, page_type: 
 <meta name="twitter:image" content="{img}">"""
 
 
-def render_board(notes: list[Note], base_url: str) -> str:
+_PROTECTED_HTML_RE = re.compile(
+    r"(<a\b[^>]*>.*?</a>|<pre\b[^>]*>.*?</pre>|<code\b[^>]*>.*?</code>|"
+    r"<[^>]+>|\$\$[\s\S]*?\$\$|\$[^$\n]+\$)",
+    re.S | re.I,
+)
+_LAB_REF_RE = re.compile(r"\bLab\s+(\d+)\b")
+
+
+def _plain_title(title: str) -> str:
+    return re.sub(r"\$([^$]+)\$", r"\1", title)
+
+
+def resolve_lab_graph(
+    notes: list[Note],
+) -> tuple[dict[int, Note], dict[str, list[Note]], dict[str, list[Note]]]:
+    """Build ``by_num``, ``parents[slug]`` (builds_on), and ``children[slug]`` (built_on_by)."""
+    by_num: dict[int, Note] = {}
+    by_slug: dict[str, Note] = {}
+    for idx, note in enumerate(notes, start=1):
+        lab_num = int(note.order) if note.order < 999 else idx
+        by_num[lab_num] = note
+        by_slug[note.slug] = note
+
+    parents: dict[str, list[Note]] = {n.slug: [] for n in notes}
+    children: dict[str, list[Note]] = {n.slug: [] for n in notes}
+    for note in notes:
+        seen_p: set[str] = set()
+        for ref in note.builds_on:
+            target: Note | None = None
+            clean = ref.strip()
+            if clean.isdigit():
+                target = by_num.get(int(clean))
+            else:
+                m_lab = re.match(r"^(?:lab\s*)?(\d+)$", clean, re.I)
+                if m_lab:
+                    target = by_num.get(int(m_lab.group(1)))
+                else:
+                    target = by_slug.get(clean)
+            if target is not None and target.slug != note.slug and target.slug not in seen_p:
+                seen_p.add(target.slug)
+                parents[note.slug].append(target)
+                children[target.slug].append(note)
+    return by_num, parents, children
+
+
+def autolink_lab_refs(html_text: str, current: Note, by_num: dict[int, Note]) -> str:
+    """Turn plain ``Lab N`` mentions in prose into clickable links to that lab."""
+    parts = _PROTECTED_HTML_RE.split(html_text)
+    for i in range(0, len(parts), 2):
+        seg = parts[i]
+        if "Lab " not in seg:
+            continue
+
+        def _sub(m: re.Match[str]) -> str:
+            num = int(m.group(1))
+            target = by_num.get(num)
+            if target is None or target.slug == current.slug:
+                return m.group(0)
+            tip = html.escape(f"Lab {num}: {_plain_title(target.title)}", quote=True)
+            href = html.escape(f"{target.slug}.html", quote=True)
+            return f'<a class="lab-ref" href="{href}" title="{tip}">Lab {num}</a>'
+
+        parts[i] = _LAB_REF_RE.sub(_sub, seg)
+    return "".join(parts)
+
+
+def render_board(
+    notes: list[Note],
+    base_url: str,
+    parents: dict[str, list[Note]] | None = None,
+    children: dict[str, list[Note]] | None = None,
+) -> str:
+    if parents is None or children is None:
+        _, parents, children = resolve_lab_graph(notes)
     domains: list[str] = []
     for note in notes:
         if note.domain and note.domain not in domains:
@@ -548,18 +735,28 @@ def render_board(notes: list[Note], base_url: str) -> str:
             f"{html.escape(dom)}</button>"
         )
 
+    lab_num_of = {
+        n.slug: (int(n.order) if n.order < 999 else idx) for idx, n in enumerate(notes, start=1)
+    }
+
     tiles_html: list[str] = []
-    for idx, note in enumerate(notes, start=1):
-        lab_num = int(note.order) if note.order < 999 else idx
+    for note in notes:
+        lab_num = lab_num_of[note.slug]
         lab_label = f"Lab {lab_num}"
         slug_esc = html.escape(note.slug)
         dom_esc = html.escape(note.domain, quote=True)
-        title_plain = re.sub(r"\$([^$]+)\$", r"\1", note.title)
-        title_esc = html.escape(title_plain, quote=True)
+        title_esc = html.escape(_plain_title(note.title), quote=True)
         dot_col = _domain_color(note.domain)
+        p_slugs = ",".join(p.slug for p in parents.get(note.slug, []))
+        c_slugs = ",".join(c.slug for c in children.get(note.slug, []))
+        p_labels = ", ".join(f"Lab {lab_num_of[p.slug]}" for p in parents.get(note.slug, []))
         tiles_html.append(
             f'<a class="board-tile" href="notes/{slug_esc}.html" '
-            f'data-domain="{dom_esc}" data-lab="{lab_label}" data-title="{title_esc}" '
+            f'data-slug="{slug_esc}" data-domain="{dom_esc}" '
+            f'data-lab="{lab_label}" data-title="{title_esc}" '
+            f'data-parents="{html.escape(p_slugs, quote=True)}" '
+            f'data-children="{html.escape(c_slugs, quote=True)}" '
+            f'data-parent-labels="{html.escape(p_labels, quote=True)}" '
             f'aria-label="{lab_label}: {title_esc}">\n'
             f'  <span class="tile-dot" style="background:{dot_col}"></span>\n'
             f'  <div class="tile-glyph-wrap">{_thumb_svg(note.thumb)}</div>\n'
@@ -607,7 +804,7 @@ def render_board(notes: list[Note], base_url: str) -> str:
           {"".join(filter_pills)}
         </div>
         <div class="tile-preview-bar" id="tile-preview" aria-live="polite">
-          {n_labs} labs · hover a tile to preview, click to open
+          {n_labs} labs · hover a tile to trace connections, click to open
         </div>
       </div>
     </div>
@@ -622,18 +819,34 @@ def render_board(notes: list[Note], base_url: str) -> str:
   <footer class="site-footer">
     <div class="container board-container footer-inner">
       <span>Built from Markdown &amp; verified checkpoints in <code>crypto-interp</code>.</span>
-      <span>Every lab note is interactive and backed by cached experiment measurements.</span>
+      <span>Hover highlights: teal = builds on · amber = built on by.</span>
     </div>
   </footer>
 
   <script>
   const preview = document.getElementById('tile-preview');
   const defaultPreview = preview ? preview.textContent.trim() : '';
-  document.querySelectorAll('.board-tile').forEach(tile => {{
+  const allTiles = Array.from(document.querySelectorAll('.board-tile'));
+  allTiles.forEach(tile => {{
     const show = () => {{
-      if (preview) preview.textContent = tile.dataset.lab + ' — ' + tile.dataset.title;
+      const pSet = new Set((tile.dataset.parents || '').split(',').filter(Boolean));
+      const cSet = new Set((tile.dataset.children || '').split(',').filter(Boolean));
+      const hasLinks = pSet.size > 0 || cSet.size > 0;
+      allTiles.forEach(other => {{
+        other.classList.remove('is-parent', 'is-child', 'is-dimmed');
+        if (!hasLinks || other === tile) return;
+        if (pSet.has(other.dataset.slug)) other.classList.add('is-parent');
+        else if (cSet.has(other.dataset.slug)) other.classList.add('is-child');
+        else other.classList.add('is-dimmed');
+      }});
+      if (preview) {{
+        const pLbl = tile.dataset.parentLabels;
+        preview.textContent = tile.dataset.lab + ' — ' + tile.dataset.title +
+          (pLbl ? '  ·  builds on ' + pLbl : '');
+      }}
     }};
     const hide = () => {{
+      allTiles.forEach(other => other.classList.remove('is-parent', 'is-child', 'is-dimmed'));
       if (preview) preview.textContent = defaultPreview;
     }};
     tile.addEventListener('mouseenter', show);
@@ -646,7 +859,7 @@ def render_board(notes: list[Note], base_url: str) -> str:
       document.querySelectorAll('.filter-pill').forEach(b => b.classList.remove('is-active'));
       btn.classList.add('is-active');
       const dom = btn.dataset.domain;
-      document.querySelectorAll('.board-tile').forEach(tile => {{
+      allTiles.forEach(tile => {{
         const vis = dom === 'all' || tile.dataset.domain === dom;
         tile.style.display = vis ? '' : 'none';
       }});
@@ -658,7 +871,16 @@ def render_board(notes: list[Note], base_url: str) -> str:
 """
 
 
-def render_note(note: Note, prev_note: Note | None, next_note: Note | None, base_url: str) -> str:
+def render_note(
+    note: Note,
+    prev_note: Note | None,
+    next_note: Note | None,
+    base_url: str,
+    *,
+    by_num: dict[int, Note] | None = None,
+    parent_notes: list[Note] | None = None,
+    child_notes: list[Note] | None = None,
+) -> str:
     base = base_url.rstrip("/")
     og_img = note.og or f"{note.slug}.png"
     og = _og_meta(
@@ -677,12 +899,46 @@ def render_note(note: Note, prev_note: Note | None, next_note: Note | None, base
   <pre><code>{html.escape(note.repro)}</code></pre>
 </aside>"""
 
+    def _lab_prefix(n: Note) -> str:
+        return f"Lab {n.order}" if n.order < 999 else f"Note {html.escape(n.number)}"
+
+    def _conn_chips(items: list[Note], cls: str) -> str:
+        chips = []
+        for item in items:
+            lbl = _lab_prefix(item)
+            t_html = _render_inline(item.title)
+            chips.append(
+                f'<a class="conn-chip {cls}" href="{html.escape(item.slug)}.html">'
+                f'<span class="conn-num">{lbl}</span>'
+                f'<span class="conn-title">{t_html}</span></a>'
+            )
+        return "".join(chips)
+
+    p_list = parent_notes or []
+    c_list = child_notes or []
+    conn_rows: list[str] = []
+    if p_list:
+        conn_rows.append(
+            '<div class="conn-row">'
+            '<span class="conn-label">Builds on</span>'
+            f'<div class="conn-chips">{_conn_chips(p_list, "is-parent")}</div>'
+            "</div>"
+        )
+    if c_list:
+        conn_rows.append(
+            '<div class="conn-row">'
+            '<span class="conn-label">Built on by</span>'
+            f'<div class="conn-chips">{_conn_chips(c_list, "is-child")}</div>'
+            "</div>"
+        )
+    connections_html = (
+        f'<div class="note-connections">{"".join(conn_rows)}</div>' if conn_rows else ""
+    )
+
     def _pager(n: Note | None, cls: str, label: str) -> str:
         if n is None:
             return "<span></span>"
-        lab_i = int(n.order) if n.order < 999 else 0
-        prefix = f"Lab {lab_i}" if lab_i else html.escape(n.number)
-        title_html = f"{prefix} · {_render_inline(n.title)}"
+        title_html = f"{_lab_prefix(n)} · {_render_inline(n.title)}"
         return (
             f'<a class="pager-link {cls}" href="{html.escape(n.slug)}.html">'
             f'<span class="pager-dir">{label}</span>'
@@ -696,6 +952,32 @@ def render_note(note: Note, prev_note: Note | None, next_note: Note | None, base
         f'<span class="meta-chip">{html.escape(e)}</span>' for e in note.experiments
     )
     lab_heading = f"LAB {note.order}" if note.order < 999 else f"NOTE {html.escape(note.number)}"
+    lesson_html = _render_inline(note.lesson)
+    body_html = note.body_html
+    if by_num:
+        lesson_html = autolink_lab_refs(lesson_html, note, by_num)
+        body_html = autolink_lab_refs(body_html, note, by_num)
+
+    # Extract h2 section headings for a quiet margin outline ("On this lab")
+    toc_items = []
+    for m_h2 in re.finditer(r'<h2 id="([^"]+)">(.*?)</h2>', body_html):
+        hid, htitle = m_h2.groups()
+        toc_items.append(f'<a class="margin-toc-link" href="#{hid}">{htitle}</a>')
+    toc_html = (
+        '<div class="margin-card">'
+        '<div class="margin-card-head">On this lab</div>'
+        f'<nav class="margin-toc">{"".join(toc_items)}</nav>'
+        "</div>"
+        if toc_items
+        else ""
+    )
+
+    margin_rail = (
+        f'<aside class="note-header-margin" aria-label="Lab connections and outline">'
+        f"{connections_html}{toc_html}</aside>"
+        if (connections_html or toc_html)
+        else ""
+    )
 
     return f"""\
 <!doctype html>
@@ -721,26 +1003,29 @@ def render_note(note: Note, prev_note: Note | None, next_note: Note | None, base
   </nav>
 
   <article class="note-article">
-    <header class="note-header">
-      <div class="note-kicker-row">
-        <span class="note-num">{lab_heading}</span>
-        <span class="note-domain">{html.escape(note.domain)}</span>
-        <span class="note-date">{html.escape(note.date)}</span>
+    <header class="note-header-grid">
+      <div class="note-header-main">
+        <div class="note-kicker-row">
+          <span class="note-num">{lab_heading}</span>
+          <span class="note-domain">{html.escape(note.domain)}</span>
+          <span class="note-date">{html.escape(note.date)}</span>
+        </div>
+        <h1 class="note-title">{_render_inline(note.title)}</h1>
+        {f'<p class="note-subtitle">{_render_inline(note.subtitle)}</p>' if note.subtitle else ""}
+        <div class="note-lesson-box">
+          <div class="lesson-label">The Lesson</div>
+          <p class="lesson-text">{lesson_html}</p>
+        </div>
+        <div class="note-meta-bar">
+          <span class="meta-metric">{html.escape(note.metric)}</span>
+          <div class="meta-chips">{exp_badges}</div>
+        </div>
       </div>
-      <h1 class="note-title">{_render_inline(note.title)}</h1>
-      {f'<p class="note-subtitle">{_render_inline(note.subtitle)}</p>' if note.subtitle else ""}
-      <div class="note-lesson-box">
-        <div class="lesson-label">The Lesson</div>
-        <p class="lesson-text">{_render_inline(note.lesson)}</p>
-      </div>
-      <div class="note-meta-bar">
-        <span class="meta-metric">{html.escape(note.metric)}</span>
-        <div class="meta-chips">{exp_badges}</div>
-      </div>
+      {margin_rail}
     </header>
 
     <div class="note-body">
-      {note.body_html}
+      {body_html}
       {repro_block}
     </div>
 
@@ -752,7 +1037,7 @@ def render_note(note: Note, prev_note: Note | None, next_note: Note | None, base
 
   <footer class="site-footer">
     <div class="container note-footer-inner">
-      <a href="../index.html">← All notes on the Research Board</a>
+      <a href="../index.html">← All labs on the Research Board</a>
       <a href="{GITHUB_URL}" target="_blank" rel="noopener">crypto-interp on GitHub</a>
     </div>
   </footer>
@@ -795,6 +1080,7 @@ def load_notes(notes_dir: Path) -> list[Note]:
         order = int(meta.get("order", default_order))
         number = meta.get("number") or (f"{default_order:02d}" if m_num else "—")
         exps = [x.strip() for x in meta.get("experiments", "").split(",") if x.strip()]
+        builds_on = [x.strip() for x in meta.get("builds_on", "").split(",") if x.strip()]
         notes.append(
             Note(
                 slug=slug,
@@ -807,6 +1093,7 @@ def load_notes(notes_dir: Path) -> list[Note]:
                 lesson=meta.get("lesson", ""),
                 metric=meta.get("metric", ""),
                 experiments=exps,
+                builds_on=builds_on,
                 thumb=meta.get("thumb", ""),
                 og=meta.get("og", f"{slug}.png"),
                 repro=meta.get("repro", ""),
@@ -839,12 +1126,23 @@ def build_site(
     for note in notes:
         if not (og_dir / note.og).is_file():
             note.og = "board.png"
-    (out / "index.html").write_text(render_board(notes, base_url), encoding="utf-8")
+    by_num, parents, children = resolve_lab_graph(notes)
+    (out / "index.html").write_text(
+        render_board(notes, base_url, parents=parents, children=children), encoding="utf-8"
+    )
 
     for idx, note in enumerate(notes):
         prev_n = notes[idx - 1] if idx > 0 else None
         next_n = notes[idx + 1] if idx + 1 < len(notes) else None
-        html_str = render_note(note, prev_n, next_n, base_url)
+        html_str = render_note(
+            note,
+            prev_n,
+            next_n,
+            base_url,
+            by_num=by_num,
+            parent_notes=parents[note.slug],
+            child_notes=children[note.slug],
+        )
         (out / "notes" / f"{note.slug}.html").write_text(html_str, encoding="utf-8")
 
     # Add .nojekyll so GitHub Pages serves everything cleanly as raw static HTML

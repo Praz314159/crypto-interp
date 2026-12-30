@@ -142,14 +142,38 @@ class Attention(nn.Module):
         return F.linear(z_flat, self.W_O)
 
 
+def _square(x: torch.Tensor) -> torch.Tensor:
+    return x * x
+
+
+_ACTIVATIONS = {
+    "relu": F.relu,
+    "gelu": F.gelu,
+    "silu": F.silu,
+    "sq": _square,
+    "tanh": torch.tanh,
+}
+
+
+def available_activations() -> tuple[str, ...]:
+    """Registered MLP activation names accepted by :class:`TransformerConfig`."""
+    return tuple(_ACTIVATIONS)
+
+
 class MLP(nn.Module):
-    def __init__(self, d_model: int, d_mlp: int) -> None:
+    def __init__(self, d_model: int, d_mlp: int, act_fn: str = "relu") -> None:
         super().__init__()
+        if act_fn not in _ACTIVATIONS:
+            raise ValueError(
+                f"Unknown act_fn {act_fn!r}; expected one of {available_activations()}"
+            )
         sqrt_d = math.sqrt(d_model)
         self.W_in = nn.Parameter(torch.randn(d_mlp, d_model) / sqrt_d)
         self.b_in = nn.Parameter(torch.zeros(d_mlp))
         self.W_out = nn.Parameter(torch.randn(d_model, d_mlp) / sqrt_d)
         self.b_out = nn.Parameter(torch.zeros(d_model))
+        self.act_fn = act_fn
+        self._act = _ACTIVATIONS[act_fn]
         self.hook_pre = HookPoint()
         self.hook_post = HookPoint()
 
@@ -159,15 +183,23 @@ class MLP(nn.Module):
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         pre = self.hook_pre(F.linear(x, self.W_in, self.b_in))
-        post = self.hook_post(F.relu(pre))
+        post = self.hook_post(self._act(pre))
         return F.linear(post, self.W_out, self.b_out)
 
 
 class Block(nn.Module):
-    def __init__(self, d_model: int, d_mlp: int, d_head: int, num_heads: int, n_ctx: int) -> None:
+    def __init__(
+        self,
+        d_model: int,
+        d_mlp: int,
+        d_head: int,
+        num_heads: int,
+        n_ctx: int,
+        act_fn: str = "relu",
+    ) -> None:
         super().__init__()
         self.attn = Attention(d_model, num_heads, d_head, n_ctx)
-        self.mlp = MLP(d_model, d_mlp)
+        self.mlp = MLP(d_model, d_mlp, act_fn=act_fn)
         self.hook_attn_out = HookPoint()
         self.hook_mlp_out = HookPoint()
         self.hook_resid_pre = HookPoint()
@@ -206,6 +238,7 @@ class TransformerConfig:
     d_head: int = 32
     n_ctx: int = 3
     num_layers: int = 1
+    act_fn: str = "relu"
 
     # Pluggable input encoder (defaults preserve standard token lookup W_E).
     embed_type: str = "token"
@@ -221,6 +254,8 @@ class TransformerConfig:
 
     def __post_init__(self) -> None:
         self.embed_harmonics = [int(k) for k in self.embed_harmonics]
+        if self.act_fn not in _ACTIVATIONS:
+            raise ValueError(f"Unknown act_fn {self.act_fn!r}; expected {available_activations()}")
         if self.embed_type not in available_encoders():
             raise ValueError(
                 f"Unknown embed_type {self.embed_type!r}; expected {available_encoders()}"
@@ -266,7 +301,14 @@ class Transformer(nn.Module):
         self.pos_embed = PosEmbed(cfg.n_ctx, cfg.d_model)
         self.blocks = nn.ModuleList(
             [
-                Block(cfg.d_model, cfg.d_mlp, cfg.d_head, cfg.num_heads, cfg.n_ctx)
+                Block(
+                    cfg.d_model,
+                    cfg.d_mlp,
+                    cfg.d_head,
+                    cfg.num_heads,
+                    cfg.n_ctx,
+                    act_fn=cfg.act_fn,
+                )
                 for _ in range(cfg.num_layers)
             ]
         )
@@ -335,4 +377,5 @@ __all__ = [
     "Transformer",
     "TransformerConfig",
     "Unembed",
+    "available_activations",
 ]

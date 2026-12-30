@@ -16,6 +16,7 @@ from crypto_interp.models import (
     InputEncoder,
     Transformer,
     TransformerConfig,
+    available_activations,
     available_bridges,
     available_encoders,
     build_bridge,
@@ -276,3 +277,36 @@ def test_bridge_contract(bridge_type, replace, tmp_path):
     )
     loaded = load_checkpoint(save_checkpoint(ckpt, tmp_path / f"{bridge_type}.pt")).build_model()
     assert torch.equal(loaded(x), model(x))
+
+
+@pytest.mark.parametrize("act_fn", available_activations())
+def test_activation_contract_and_checkpoint_roundtrip(act_fn, tmp_path):
+    torch.manual_seed(0)
+    cfg = TransformerConfig(
+        d_vocab=14, d_model=16, d_mlp=24, num_heads=2, d_head=8, n_ctx=3, act_fn=act_fn
+    )
+    model = Transformer(cfg)
+    x = torch.randint(0, cfg.d_vocab, (8, cfg.n_ctx))
+    full = model(x)
+    last = model(x, last_token_only=True)
+    assert torch.allclose(full[:, -1:, :], last, atol=1e-5, rtol=1e-5)
+
+    full.pow(2).mean().backward()
+    assert model.blocks[0].mlp.W_in.grad is not None
+    assert torch.isfinite(model.blocks[0].mlp.W_in.grad).all()
+
+    ckpt = Checkpoint(
+        epoch=0,
+        task=TaskSpec("mul", 13, 0.5, 0),
+        model_config=model.cfg,
+        train_config={"lr": 1e-3, "weight_decay": 1.0},
+        model_state=model.state_dict(),
+    )
+    loaded = load_checkpoint(save_checkpoint(ckpt, tmp_path / f"act_{act_fn}.pt")).build_model()
+    assert loaded.cfg.act_fn == act_fn
+    assert torch.equal(loaded(x), model(x))
+
+
+def test_unknown_activation_raises():
+    with pytest.raises(ValueError, match="Unknown act_fn"):
+        TransformerConfig(d_vocab=12, act_fn="not_a_real_act")
