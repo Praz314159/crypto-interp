@@ -841,6 +841,7 @@ def generate_og_cards(
     d3: dict[str, Any],
     d4: dict[str, Any],
     d5: dict[str, Any],
+    d6: dict[str, Any],
 ) -> None:
     # Board index OG card: mini 2x2 motif grid
     fig, ax = _make_og_base(
@@ -1042,6 +1043,43 @@ def generate_og_cards(
     ax.set_title("Multiplication migrates: MLP → Attention", fontsize=10.5, fontfamily="monospace")
     _save_og(fig, "05-platonic-clocks-circuit-migration.png")
 
+    # Card 06 OG: Causal Double Dissociation inside the 1-layer Vernier Corkscrew
+    fig, ax = _make_og_base(
+        "06 · Helix Circuits",
+        "Inside the\nVernier\nCorkscrew",
+        "Attention builds both (a+b) and\n"
+        "(a+b-m); two ReLU switch banks\n"
+        "select the branch (99%/5% vs 3%/91%\n"
+        "double dissociation) into a 3x dial.",
+    )
+    surg = d6["seeds"]["var_add_L1_s1"]["surgery"]
+    pick_keys = ["intact", "kill_wrap_gates", "kill_nowrap_gates", "kill_spine_m", "freeze_attn"]
+    rows_og = [next(r for r in surg if r["key"] == k) for k in pick_keys]
+    y_pos = np.arange(len(rows_og))
+    h = 0.34
+    ax.barh(
+        y_pos - h / 2,
+        [r["exact_q0"] * 100 for r in rows_og],
+        height=h,
+        color=TEAL,
+        label="No-wrap (a+b < m)",
+    )
+    ax.barh(
+        y_pos + h / 2,
+        [r["exact_q1"] * 100 for r in rows_og],
+        height=h,
+        color=VIOLET,
+        label="Wrap (a+b ≥ m)",
+    )
+    ax.set_yticks(y_pos)
+    ax.set_yticklabels([r["short"] for r in rows_og], fontsize=9.5)
+    ax.invert_yaxis()
+    ax.set_xlim(0, 108)
+    ax.set_xlabel("Unseen-prime exact accuracy (%)", fontsize=10, color=MUTED)
+    ax.legend(frameon=False, fontsize=8.8, loc="lower right")
+    ax.set_title("Double dissociation on unseen primes", fontsize=10, fontfamily="monospace")
+    _save_og(fig, "06-inside-the-vernier-corkscrew.png")
+
 
 # ---------------------------------------------------------------------------
 # 5. Platonic clocks vs. migrating circuits across activations (Exp 013)
@@ -1220,6 +1258,505 @@ def export_card_05() -> dict[str, Any]:
     return payload
 
 
+# ---------------------------------------------------------------------------
+# 6. Inside the Vernier Corkscrew: exact branching circuit & surgery (Exp 010)
+# ---------------------------------------------------------------------------
+
+
+def _fit_multiharmonic(
+    W: np.ndarray, period: float, max_k: int, include_spine: bool = True
+) -> tuple[np.ndarray, np.ndarray, float]:
+    V = W.shape[1]
+    x = np.arange(V, dtype=np.float64)
+    cols = [np.ones(V)]
+    if include_spine:
+        cols.append(x)
+    for k in range(1, max_k + 1):
+        cols.append(np.cos(2.0 * math.pi * k * x / period))
+        cols.append(np.sin(2.0 * math.pi * k * x / period))
+    B = np.stack(cols, axis=1)
+    coef, *_ = np.linalg.lstsq(B, W.T, rcond=None)
+    W_hat = (B @ coef).T
+    Xc = W - W.mean(axis=1, keepdims=True)
+    r2 = float(1.0 - np.sum((W - W_hat) ** 2) / (np.sum(Xc**2) + 1e-30))
+    return W_hat, coef, r2
+
+
+def _eval_multiharmonic(
+    coef: np.ndarray, xs: np.ndarray, period: float, max_k: int, include_spine: bool = True
+) -> np.ndarray:
+    cols = [np.ones_like(xs, dtype=np.float64)]
+    if include_spine:
+        cols.append(xs.astype(np.float64))
+    for k in range(1, max_k + 1):
+        cols.append(np.cos(2.0 * math.pi * k * xs / period))
+        cols.append(np.sin(2.0 * math.pi * k * xs / period))
+    B = np.stack(cols, axis=1)
+    return (B @ coef).T
+
+
+def _decompose_helix_3d(W: np.ndarray, period: float) -> tuple[np.ndarray, ...]:
+    """Decompose W (d, V) into orthogonal (mu, spine, coil_perp, resid)."""
+    V = W.shape[1]
+    x = np.arange(V, dtype=np.float64)
+    mu = W.mean(axis=1, keepdims=True)
+    Xc = W - mu
+    xc = x - x.mean()
+    u_lin = xc / np.linalg.norm(xc)
+    W_spine = (Xc @ u_lin)[:, None] * u_lin[None, :]
+    ang = (2.0 * math.pi / period) * x
+    c = np.cos(ang)
+    s = np.sin(ang)
+    c = c - c.mean() - (c @ u_lin) * u_lin
+    s = s - s.mean() - (s @ u_lin) * u_lin
+    u1 = c / np.linalg.norm(c)
+    s = s - (s @ u1) * u1
+    u2 = s / np.linalg.norm(s)
+    W_coil = (Xc @ u1)[:, None] * u1[None, :] + (Xc @ u2)[:, None] * u2[None, :]
+    W_resid = Xc - W_spine - W_coil
+    return mu, W_spine, W_coil, W_resid
+
+
+def _forward_custom_embed(
+    model, x_emb: torch.Tensor, W_U_override: torch.Tensor | None = None
+) -> torch.Tensor:
+    with torch.no_grad():
+        x = model.pos_embed(x_emb)
+        for blk in model.blocks:
+            x = blk(x)
+        if W_U_override is None:
+            logits = model.unembed(x)
+        else:
+            logits = torch.einsum("bpd,dv->bpv", x, W_U_override)
+    return logits[:, -1, :]
+
+
+def _r2_linear(X: np.ndarray, target: np.ndarray) -> float:
+    A = np.column_stack([X, np.ones(len(X))])
+    w, *_ = np.linalg.lstsq(A, target, rcond=None)
+    pred = A @ w
+    return float(
+        1.0 - np.sum((target - pred) ** 2) / (np.sum((target - target.mean()) ** 2) + 1e-30)
+    )
+
+
+def _export_helix_seed(
+    exp_dir: Path, rname: str, holdout_primes: list[int]
+) -> tuple[dict[str, Any], list[dict[str, Any]] | None, dict[str, Any] | None]:
+    r = Run.open(exp_dir / rname)
+    S = Session.from_run(r, require_basis=False)
+    model = S.model
+    ds = S.ds
+    vh = measures.vernier_helix.at(r.latest())
+    T_E = float(vh.dominant_period)
+    geom = _extract_helix_geometry(r)
+
+    W_E = model.embed.W_E.detach().cpu().double().numpy()  # (d, 37)
+    W_U = model.unembed.W_U.detach().cpu().double().numpy()  # (d, 35)
+    W_pos = model.pos_embed.W_pos.detach().cpu().double().numpy()
+    eq_col = W_E[:, 36:37]
+
+    moduli = ds.metadata["moduli"].cpu().numpy()
+    hold_mask = np.isin(moduli, holdout_primes)
+    inp_h = ds.inputs[hold_mask]
+    a_h = inp_h[:, 0].cpu().numpy()
+    b_h = inp_h[:, 1].cpu().numpy()
+    m_h = inp_h[:, 2].cpu().numpy()
+    y_h = (a_h + b_h) % m_h
+    q_h = ((a_h + b_h) >= m_h).astype(np.int64)
+    ab_h = (a_h + b_h).astype(float)
+    abm_h = (a_h + b_h - m_h).astype(float)
+
+    logits_h, cache = run_with_cache(model, inp_h)
+    attn_out = cache["blocks.0.hook_attn_out"][:, 3, :].cpu().double().numpy()
+    mlp_out = cache["blocks.0.hook_mlp_out"][:, 3, :].cpu().double().numpy()
+    post = cache["blocks.0.mlp.hook_post"][:, 3, :].cpu().double().numpy()
+    pre = cache["blocks.0.mlp.hook_pre"][:, 3, :].cpu().double().numpy()
+    mean_attn = cache["blocks.0.attn.hook_attn"].mean(dim=0, keepdim=True)
+
+    # Identify sharp Wrap-Gate vs No-Wrap-Gate MLP neurons
+    wrap_gates = []
+    nowrap_gates = []
+    for j in range(post.shape[1]):
+        p0 = float((post[q_h == 0, j] > 0).mean())
+        p1 = float((post[q_h == 1, j] > 0).mean())
+        if p1 > 0.65 and p0 < 0.25:
+            wrap_gates.append(j)
+        elif p0 > 0.65 and p1 < 0.25:
+            nowrap_gates.append(j)
+
+    def _eval_lg(lg_t: torch.Tensor) -> dict[str, float]:
+        pr = lg_t[:, :35].argmax(dim=-1).cpu().numpy()
+        cd = np.minimum(np.abs(pr - y_h), np.abs(m_h - np.abs(pr - y_h)))
+        return {
+            "exact": float((pr == y_h).mean()),
+            "exact_q0": float((pr[q_h == 0] == y_h[q_h == 0]).mean()),
+            "exact_q1": float((pr[q_h == 1] == y_h[q_h == 1]).mean()),
+            "pm1": float((cd <= 1).mean()),
+            "pm2": float((cd <= 2).mean()),
+            "mae": float(np.abs(pr - y_h).mean()),
+        }
+
+    mu, W_spine, W_coil, W_resid = _decompose_helix_3d(W_E[:, :36], T_E)
+    W_E_base_t = torch.tensor(W_E, dtype=torch.float32)
+
+    def _run_we_mod(W_val: np.ndarray, pos_only: list[int] | None = None) -> dict[str, float]:
+        W_mod_t = torch.tensor(np.concatenate([W_val, eq_col], axis=1), dtype=torch.float32)
+        if pos_only is None:
+            xe = W_mod_t[:, inp_h].permute(1, 2, 0)
+        else:
+            xe = W_E_base_t[:, inp_h].permute(1, 2, 0).clone()
+            for p_idx in pos_only:
+                xe[:, p_idx, :] = W_mod_t[:, inp_h[:, p_idx]].T
+        return _eval_lg(_forward_custom_embed(model, xe))
+
+    def _run_neuron_zero(ids: list[int]) -> dict[str, float]:
+        idx_t = torch.tensor(ids, dtype=torch.long)
+
+        def _zhook(t, _nm):
+            t2 = t.clone()
+            t2[:, :, idx_t] = 0.0
+            return t2
+
+        model.blocks[0].mlp.hook_post.add_hook(_zhook)
+        try:
+            with torch.no_grad():
+                lg = model(inp_h)[:, -1, :]
+        finally:
+            model.remove_all_hooks()
+        return _eval_lg(lg)
+
+    def _run_freeze_attn() -> dict[str, float]:
+        model.blocks[0].attn.hook_attn.add_hook(lambda t, _nm: mean_attn.expand_as(t))
+        try:
+            with torch.no_grad():
+                lg = model(inp_h)[:, -1, :]
+        finally:
+            model.remove_all_hooks()
+        return _eval_lg(lg)
+
+    WE_h2, _, _ = _fit_multiharmonic(W_E[:, :36], T_E, 2, True)
+    surgery = [
+        {"key": "intact", "short": "Intact circuit", **_eval_lg(logits_h[:, -1, :])},
+        {
+            "key": "kill_wrap_gates",
+            "short": f"Kill {len(wrap_gates)} wrap gates",
+            **_run_neuron_zero(wrap_gates),
+        },
+        {
+            "key": "kill_nowrap_gates",
+            "short": f"Kill {len(nowrap_gates)} no-wrap gates",
+            **_run_neuron_zero(nowrap_gates),
+        },
+        {
+            "key": "kill_spine_m",
+            "short": "Kill spine on m only",
+            **_run_we_mod(mu + W_coil + W_resid, pos_only=[2]),
+        },
+        {"key": "freeze_attn", "short": "Freeze Attention", **_run_freeze_attn()},
+        {
+            "key": "kill_spine",
+            "short": "Kill spine (all tokens)",
+            **_run_we_mod(mu + W_coil + W_resid),
+        },
+        {
+            "key": "pure_h1",
+            "short": "Pure 3-D helix (H1)",
+            **_run_we_mod(mu + W_spine + W_coil),
+        },
+        {"key": "pure_h2", "short": "Pure 6-D helix (H1+H2)", **_run_we_mod(WE_h2)},
+    ]
+
+    harmonics_we = []
+    harmonics_wu = []
+    for k in (1, 2, 3, 4):
+        _, _, r2e = _fit_multiharmonic(W_E[:, :36], T_E, k, True)
+        _, _, r2u = _fit_multiharmonic(W_U[:, :35], T_E, k, True)
+        harmonics_we.append(r2e)
+        harmonics_wu.append(r2u)
+
+    stage_probes = {
+        "a_plus_b_lin": [_r2_linear(attn_out, ab_h), _r2_linear(mlp_out, ab_h)],
+        "a_plus_b_minus_m_lin": [_r2_linear(attn_out, abm_h), _r2_linear(mlp_out, abm_h)],
+        "wrap_bit_q": [
+            _r2_linear(attn_out, q_h.astype(float)),
+            _r2_linear(mlp_out, q_h.astype(float)),
+        ],
+        "y_lin": [
+            _r2_linear(attn_out, y_h.astype(float)),
+            _r2_linear(mlp_out, y_h.astype(float)),
+        ],
+        "y_h1": [
+            0.5
+            * (
+                _r2_linear(attn_out, np.cos(2 * math.pi * y_h / T_E))
+                + _r2_linear(attn_out, np.sin(2 * math.pi * y_h / T_E))
+            ),
+            0.5
+            * (
+                _r2_linear(mlp_out, np.cos(2 * math.pi * y_h / T_E))
+                + _r2_linear(mlp_out, np.sin(2 * math.pi * y_h / T_E))
+            ),
+        ],
+        "y_h2": [
+            0.5
+            * (
+                _r2_linear(attn_out, np.cos(4 * math.pi * y_h / T_E))
+                + _r2_linear(attn_out, np.sin(4 * math.pi * y_h / T_E))
+            ),
+            0.5
+            * (
+                _r2_linear(mlp_out, np.cos(4 * math.pi * y_h / T_E))
+                + _r2_linear(mlp_out, np.sin(4 * math.pi * y_h / T_E))
+            ),
+        ],
+        "y_h3": [
+            0.5
+            * (
+                _r2_linear(attn_out, np.cos(6 * math.pi * y_h / T_E))
+                + _r2_linear(attn_out, np.sin(6 * math.pi * y_h / T_E))
+            ),
+            0.5
+            * (
+                _r2_linear(mlp_out, np.cos(6 * math.pi * y_h / T_E))
+                + _r2_linear(mlp_out, np.sin(6 * math.pi * y_h / T_E))
+            ),
+        ],
+    }
+
+    _, cE3, _ = _fit_multiharmonic(W_E[:, :36], T_E, 3, True)
+    _, cU3, _ = _fit_multiharmonic(W_U[:, :35], T_E, 3, True)
+    WE_ext = torch.tensor(
+        np.concatenate([W_E[:, :36], _eval_multiharmonic(cE3, np.arange(36, 46), T_E, 3)], 1),
+        dtype=torch.float32,
+    )
+    WU_ext = torch.tensor(
+        np.concatenate([W_U[:, :35], _eval_multiharmonic(cU3, np.arange(35, 46), T_E, 3)], 1),
+        dtype=torch.float32,
+    )
+    eq_t = torch.tensor(W_E[:, 36], dtype=torch.float32)
+    oov_curve = []
+    for tm in (35, 36, 37, 38, 39, 41, 43):
+        vals = np.arange(tm)
+        aa, bb = np.meshgrid(vals, vals, indexing="ij")
+        am, bm = aa.reshape(-1), bb.reshape(-1)
+        ym = (am + bm) % tm
+        qm = (am + bm) >= tm
+        xe = torch.zeros((len(am), 4, W_E.shape[0]), dtype=torch.float32)
+        xe[:, 0] = WE_ext[:, am].T
+        xe[:, 1] = WE_ext[:, bm].T
+        xe[:, 2] = WE_ext[:, np.full_like(am, tm)].T
+        xe[:, 3] = eq_t.unsqueeze(0)
+        pr = _forward_custom_embed(model, xe, WU_ext[:, :tm]).argmax(dim=-1).numpy()
+        cd = np.minimum(np.abs(pr - ym), np.abs(tm - np.abs(pr - ym)))
+        oov_curve.append(
+            {
+                "m": tm,
+                "exact": float((pr == ym).mean()),
+                "pm1": float((cd <= 1).mean()),
+                "exact_q1": float((pr[qm] == ym[qm]).mean()),
+            }
+        )
+
+    attn_w = cache["blocks.0.attn.hook_attn"][:, :, 3, :].cpu().double().numpy()
+    attn_mod = model.blocks[0].attn
+    W_Q = attn_mod.W_Q.detach().cpu().double().numpy()
+    W_K = attn_mod.W_K.detach().cpu().double().numpy()
+    d_head = attn_mod.d_head
+    x_eq = W_E[:, 36] + W_pos[3]
+    xv = np.arange(36, dtype=np.float64)
+    B_coil = np.stack([np.cos(2 * math.pi * xv / T_E), np.sin(2 * math.pi * xv / T_E)], axis=1)
+    heads = []
+    for h_i in range(W_Q.shape[0]):
+        s0 = ((W_Q[h_i] @ x_eq) @ (W_K[h_i] @ (W_E[:, :36] + W_pos[0][:, None]))) / math.sqrt(
+            d_head
+        )
+        heads.append(
+            {
+                "head": h_i,
+                "mean_w": np.round(attn_w[:, h_i, :].mean(axis=0), 3),
+                "key_r2_lin": _r2_linear(xv[:, None], s0),
+                "key_r2_coil": _r2_linear(B_coil, s0),
+            }
+        )
+
+    margin = a_h + b_h - m_h
+    wg_r = [float(np.corrcoef(pre[:, j], margin)[0, 1]) for j in wrap_gates]
+    nwg_r = [float(np.corrcoef(pre[:, j], margin)[0, 1]) for j in nowrap_gates]
+
+    seed_dict = {
+        "dominant_period": T_E,
+        "helix_r2": float(vh.helix_r2),
+        "n_wrap_gates": len(wrap_gates),
+        "n_nowrap_gates": len(nowrap_gates),
+        "wrap_gate_mean_r": float(np.mean(wg_r)) if wg_r else 0.0,
+        "nowrap_gate_mean_r": float(np.mean(nwg_r)) if nwg_r else 0.0,
+        "heads": heads,
+        "harmonics_we": harmonics_we,
+        "harmonics_wu": harmonics_wu,
+        "stage_probes": stage_probes,
+        "surgery": surgery,
+        "oov_curve": oov_curve,
+        "coords_3d": np.round(geom["coords_3d"], 4),
+    }
+
+    if rname != "var_add_L1_s1":
+        return seed_dict, None, None
+
+    wg_t = torch.tensor(wrap_gates, dtype=torch.long)
+    nwg_t = torch.tensor(nowrap_gates, dtype=torch.long)
+    WE_nospine_t = torch.tensor(
+        np.concatenate([mu + W_coil + W_resid, eq_col], axis=1), dtype=torch.float32
+    )
+
+    sweeps: list[dict[str, Any]] = []
+    for sw_m, sw_a in [(23, 10), (29, 14), (17, 7)]:
+        inp_sw = torch.tensor([[sw_a, b, sw_m, 36] for b in range(sw_m)], dtype=torch.long)
+        modes_data: dict[str, Any] = {}
+        for mode_key in (
+            "intact",
+            "kill_wrap_gates",
+            "kill_nowrap_gates",
+            "kill_spine",
+            "freeze_attn",
+        ):
+            model.remove_all_hooks()
+            if mode_key == "kill_wrap_gates":
+                model.blocks[0].mlp.hook_post.add_hook(
+                    lambda t, _nm, idx=wg_t: t.index_fill(-1, idx, 0.0)
+                )
+            elif mode_key == "kill_nowrap_gates":
+                model.blocks[0].mlp.hook_post.add_hook(
+                    lambda t, _nm, idx=nwg_t: t.index_fill(-1, idx, 0.0)
+                )
+            elif mode_key == "freeze_attn":
+                model.blocks[0].attn.hook_attn.add_hook(
+                    lambda t, _nm, mw=mean_attn: mw.expand_as(t)
+                )
+
+            captured: dict[str, torch.Tensor] = {}
+
+            def _cap(t, nm, store=captured):
+                store[nm] = t.detach().cpu()
+
+            model.blocks[0].attn.hook_attn.add_hook(_cap)
+            model.blocks[0].mlp.hook_post.add_hook(_cap)
+            try:
+                with torch.no_grad():
+                    if mode_key == "kill_spine":
+                        xe_sw = WE_nospine_t[:, inp_sw].permute(1, 2, 0)
+                        lg_sw = _forward_custom_embed(model, xe_sw)[:, :sw_m]
+                    else:
+                        lg_sw = model(inp_sw)[:, -1, :sw_m]
+            finally:
+                model.remove_all_hooks()
+
+            pr_sw = torch.softmax(lg_sw, dim=-1).cpu().numpy()
+            post_sw = captured["blocks.0.mlp.hook_post"][:, 3, :].numpy()
+            attn_sw = captured["blocks.0.attn.hook_attn"][:, :, 3, :].numpy().mean(axis=1)
+
+            frames = []
+            c_q0 = [0, 0]
+            c_q1 = [0, 0]
+            for b in range(sw_m):
+                true_y = (sw_a + b) % sw_m
+                pred_y = int(np.argmax(pr_sw[b]))
+                is_wrap = int(sw_a + b >= sw_m)
+                if is_wrap:
+                    c_q1[0] += int(pred_y == true_y)
+                    c_q1[1] += 1
+                else:
+                    c_q0[0] += int(pred_y == true_y)
+                    c_q0[1] += 1
+                wg_val = (
+                    0.0 if mode_key == "kill_wrap_gates" else float(post_sw[b, wrap_gates].mean())
+                )
+                nwg_val = (
+                    0.0
+                    if mode_key == "kill_nowrap_gates"
+                    else float(post_sw[b, nowrap_gates].mean())
+                )
+                frames.append(
+                    {
+                        "b": b,
+                        "y": true_y,
+                        "q": is_wrap,
+                        "pred": pred_y,
+                        "p_max": round(float(pr_sw[b, pred_y]), 3),
+                        "nw": round(nwg_val, 2),
+                        "wr": round(wg_val, 2),
+                        "aw": [round(float(x), 3) for x in attn_sw[b, :3]],
+                        "probs": [round(float(x), 3) for x in pr_sw[b]],
+                    }
+                )
+            modes_data[mode_key] = {
+                "acc_q0": round(c_q0[0] / max(c_q0[1], 1), 3),
+                "acc_q1": round(c_q1[0] / max(c_q1[1], 1), 3),
+                "frames": frames,
+            }
+        sweeps.append({"m": sw_m, "a": sw_a, "modes": modes_data})
+
+    bs_cont = np.linspace(0, 22, 89)
+    x_cont = torch.zeros((len(bs_cont), 4, W_E.shape[0]), dtype=torch.float32)
+    x_cont[:, 0, :] = torch.tensor(W_E[:, 10], dtype=torch.float32)
+    for k_idx, bv in enumerate(bs_cont):
+        lo = int(math.floor(bv))
+        hi = min(35, lo + 1)
+        frac = bv - lo
+        x_cont[k_idx, 1, :] = torch.tensor(
+            (1.0 - frac) * W_E[:, lo] + frac * W_E[:, hi], dtype=torch.float32
+        )
+    x_cont[:, 2, :] = torch.tensor(W_E[:, 23], dtype=torch.float32)
+    x_cont[:, 3, :] = torch.tensor(W_E[:, 36], dtype=torch.float32)
+    p_c = torch.softmax(_forward_custom_embed(model, x_cont)[:, :23], dim=-1).numpy()
+    ang23 = 2.0 * math.pi * np.arange(23) / 23.0
+    ey = (
+        (np.angle((p_c * np.exp(1j * ang23)).sum(axis=1)) % (2.0 * math.pi))
+        * 23.0
+        / (2.0 * math.pi)
+    )
+    tc = (10.0 + bs_cont) % 23.0
+    dc = np.minimum(np.abs(ey - tc), 23.0 - np.abs(ey - tc))
+    half = np.isclose(bs_cont % 1.0, 0.5)
+    analog_interp = {
+        "m": 23,
+        "a": 10,
+        "b": [round(float(x), 2) for x in bs_cont],
+        "true_y": [round(float(x), 2) for x in tc],
+        "pred_y": [round(float(x), 2) for x in ey],
+        "mae_all": round(float(dc.mean()), 3),
+        "mae_half": round(float(dc[half].mean()), 3),
+    }
+    return seed_dict, sweeps, analog_interp
+
+
+def export_card_06() -> dict[str, Any]:
+    exp_dir = REPO / "experiments" / "010_varmod_vernier_helix" / "runs"
+    holdout_primes = [11, 17, 23, 29]
+    seeds_out: dict[str, Any] = {}
+    sweeps: list[dict[str, Any]] = []
+    analog_interp: dict[str, Any] = {}
+
+    for rname in ("var_add_L1_s1", "var_add_L1_s2", "var_add_L1_s3"):
+        sd, sw, ai = _export_helix_seed(exp_dir, rname, holdout_primes)
+        seeds_out[rname] = sd
+        if sw is not None:
+            sweeps = sw
+        if ai is not None:
+            analog_interp = ai
+
+    payload = {
+        "hero": "var_add_L1_s1",
+        "holdout_primes": holdout_primes,
+        "coords_3d": seeds_out["var_add_L1_s1"]["coords_3d"],
+        "sweeps": sweeps,
+        "analog_interp": analog_interp,
+        "seeds": seeds_out,
+    }
+    _write_json("06-inside-the-vernier-corkscrew.json", payload)
+    return payload
+
+
 def main() -> None:
     print("Exporting verified site data and OG preview cards...")
     d1 = export_card_01()
@@ -1227,7 +1764,8 @@ def main() -> None:
     d3 = export_card_03()
     d4 = export_card_04()
     d5 = export_card_05()
-    generate_og_cards(d1, d2, d3, d4, d5)
+    d6 = export_card_06()
+    generate_og_cards(d1, d2, d3, d4, d5, d6)
     print("Done.")
 
 

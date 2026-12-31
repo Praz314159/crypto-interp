@@ -599,6 +599,32 @@ def _thumb_svg(kind: str) -> str:
             '<circle cx="66" cy="71" r="3" fill="#0F766E"/>'
             "</svg>"
         )
+    if kind == "helix-circuit":
+        # Corkscrew sliced by an amber modulus threshold with teal no-wrap / crimson wrap halves
+        pts_lo, pts_hi = [], []
+        for t in range(36):
+            ang = 2 * math.pi * t / 15.0
+            pt = (50 + 22 * math.cos(ang), 82 - t * 1.85 + 5 * math.sin(ang))
+            if t <= 18:
+                pts_lo.append(pt)
+            if t >= 18:
+                pts_hi.append(pt)
+        p_lo = " ".join(
+            f"{'M' if i == 0 else 'L'}{x:.1f},{y:.1f}" for i, (x, y) in enumerate(pts_lo)
+        )
+        p_hi = " ".join(
+            f"{'M' if i == 0 else 'L'}{x:.1f},{y:.1f}" for i, (x, y) in enumerate(pts_hi)
+        )
+        cx, cy = pts_lo[-1]
+        return (
+            '<svg viewBox="0 0 100 100" class="tile-glyph" aria-hidden="true">'
+            f'<line x1="18" y1="{cy:.1f}" x2="82" y2="{cy:.1f}" stroke="#B45309" '
+            'stroke-width="1.3" stroke-dasharray="3 2.5"/>'
+            f'<path d="{p_lo}" fill="none" stroke="#0F766E" stroke-width="2"/>'
+            f'<path d="{p_hi}" fill="none" stroke="#6D28D9" stroke-width="2"/>'
+            f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="3.4" fill="#B45309"/>'
+            "</svg>"
+        )
     # Clean minimalist fallback specimen glyph for quick 3-minute labs without custom SVG
     return (
         '<svg viewBox="0 0 100 100" class="tile-glyph" aria-hidden="true">'
@@ -616,6 +642,8 @@ def _domain_color(domain: str) -> str:
         return "#B45309"
     if "architecture" in d:
         return "#BE123C"
+    if "helix" in d:
+        return "#6D28D9"
     if "variable" in d:
         return "#0F766E"
     if "lwe" in d:

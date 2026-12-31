@@ -2564,6 +2564,1022 @@
   }
 
   // =========================================================================
+  // 6A. PLAYABLE 3-D VERNIER CORKSCREW CIRCUIT STEPPER (Note 06)
+  // =========================================================================
+
+  function renderHelixCircuitPlayer(stage, data) {
+    let sweepIdx = 0;
+    let modeKey = "intact";
+    let stepB = 0;
+    let playing = true;
+    let yaw = 0.58;
+    let pitch = 0.30;
+    let dragging = false;
+    let lastX = 0;
+    let lastY = 0;
+    let lastTick = 0;
+
+    const modeMeta = [
+      ["intact", "Intact", ""],
+      ["kill_wrap_gates", "Kill Wrap Gates", "is-amber"],
+      ["kill_nowrap_gates", "Kill No-Wrap Gates", "is-amber"],
+      ["kill_spine", "Kill Spine", "is-violet"],
+      ["freeze_attn", "Freeze Attn", "is-violet"],
+    ];
+
+    const controlsTop = el("div", { class: "viz-controls" });
+    const sweepPills = el("div", { class: "viz-pills" });
+    const sweepBtns = [];
+    data.sweeps.forEach((sw, i) => {
+      const btn = el("button", {
+        class: `viz-pill ${i === sweepIdx ? "is-active" : ""}`,
+        text: `m=${sw.m} (a=${sw.a})`,
+        onClick: () => {
+          sweepIdx = i;
+          stepB = 0;
+          sweepBtns.forEach((b, j) => b.classList.toggle("is-active", j === sweepIdx));
+          syncSliderRange();
+          drawAll();
+        },
+      });
+      sweepBtns.push(btn);
+      sweepPills.appendChild(btn);
+    });
+
+    const playRow = el("div", { class: "viz-slider-row" });
+    const playBtn = el("button", {
+      class: "viz-pill is-active",
+      text: "Pause",
+      onClick: () => {
+        playing = !playing;
+        playBtn.textContent = playing ? "Pause" : "Play";
+        playBtn.classList.toggle("is-active", playing);
+      },
+    });
+    const bLabel = el("span", {
+      style: "font-family:var(--font-mono);font-size:11.5px;min-width:44px;",
+      text: "b = 0",
+    });
+    const bSlider = el("input", {
+      type: "range",
+      min: "0",
+      max: String(data.sweeps[0].m - 1),
+      value: "0",
+      onInput: (e) => {
+        playing = false;
+        playBtn.textContent = "Play";
+        playBtn.classList.remove("is-active");
+        stepB = Number(e.target.value);
+        drawAll();
+      },
+    });
+    playRow.append(playBtn, bLabel, bSlider);
+    controlsTop.append(sweepPills, playRow);
+
+    const controlsMode = el("div", { class: "viz-controls", style: "margin-top:-4px;" });
+    const modePills = el("div", { class: "viz-pills" });
+    const modeBtns = {};
+    modeMeta.forEach(([key, label, cls]) => {
+      const btn = el("button", {
+        class: `viz-pill ${cls} ${key === modeKey ? "is-active" : ""}`,
+        text: label,
+        onClick: () => {
+          modeKey = key;
+          Object.entries(modeBtns).forEach(([k, b]) => b.classList.toggle("is-active", k === modeKey));
+          drawAll();
+        },
+      });
+      modeBtns[key] = btn;
+      modePills.appendChild(btn);
+    });
+    controlsMode.appendChild(modePills);
+
+    const leftPanel = el("div", { class: "viz-panel" });
+    const leftTitle = el("div", { class: "viz-panel-title" });
+    const canvas3d = el("canvas", { class: "viz-canvas is-draggable" });
+    leftPanel.append(leftTitle, canvas3d);
+
+    const rightPanel = el("div", { class: "viz-panel" });
+    const rightTitle = el("div", { class: "viz-panel-title" });
+    const canvasReadout = el("canvas", { class: "viz-canvas", style: "cursor:pointer;" });
+    rightPanel.append(rightTitle, canvasReadout);
+
+    const split = el("div", { class: "viz-split-even" }, [leftPanel, rightPanel]);
+    const stats = el("div", { class: "viz-metrics-strip" });
+
+    stage.innerHTML = "";
+    stage.append(controlsTop, controlsMode, split, stats);
+
+    function curSweep() {
+      return data.sweeps[sweepIdx];
+    }
+
+    function curMode() {
+      return curSweep().modes[modeKey];
+    }
+
+    function syncSliderRange() {
+      const sw = curSweep();
+      bSlider.max = String(sw.m - 1);
+      if (stepB >= sw.m) stepB = 0;
+      bSlider.value = String(stepB);
+    }
+
+    function proj3d(x, y, z, W, H) {
+      const cy = Math.cos(yaw),
+        sy = Math.sin(yaw);
+      const cp = Math.cos(pitch),
+        sp = Math.sin(pitch);
+      const x1 = x * cy - y * sy;
+      const y1 = x * sy + y * cy;
+      const y2 = y1 * cp - z * sp;
+      const z2 = y1 * sp + z * cp;
+      const dist = 3.2;
+      const persp = dist / (dist - y2 * 0.55);
+      const scale = Math.min(W, H) * 0.37;
+      return {
+        sx: W * 0.5 + x1 * scale * persp,
+        sy: H * 0.52 - z2 * scale * persp,
+        depth: y2,
+      };
+    }
+
+    function draw3D() {
+      const sw = curSweep();
+      const md = curMode();
+      const fr = md.frames[stepB];
+      const prevFr = stepB > 0 ? md.frames[stepB - 1] : null;
+      const W = 420,
+        H = 365;
+      const ctx = setupCanvas(canvas3d, W, H);
+      ctx.fillStyle = C.paper;
+      ctx.fillRect(0, 0, W, H);
+
+      const coords = data.coords_3d;
+      const pts = coords.map((pt, idx) => ({ idx, ...proj3d(pt[0], pt[1], pt[2], W, H) }));
+
+      // Central spine axis
+      const sp0 = proj3d(0, 0, -0.92, W, H);
+      const sp1 = proj3d(0, 0, 0.92, W, H);
+      ctx.save();
+      ctx.setLineDash([3, 3]);
+      ctx.strokeStyle = modeKey === "kill_spine" ? "rgba(190,18,60,0.35)" : "#D8D2C6";
+      ctx.lineWidth = modeKey === "kill_spine" ? 1.8 : 1.1;
+      ctx.beginPath();
+      ctx.moveTo(sp0.sx, sp0.sy);
+      ctx.lineTo(sp1.sx, sp1.sy);
+      ctx.stroke();
+      ctx.restore();
+
+      // Modulus ceiling plane ring at z(m)
+      const zm = coords[sw.m][2];
+      ctx.save();
+      ctx.strokeStyle = "rgba(180,83,9,0.45)";
+      ctx.fillStyle = "rgba(254,243,199,0.22)";
+      ctx.lineWidth = 1.2;
+      ctx.setLineDash([4, 3]);
+      ctx.beginPath();
+      for (let i = 0; i <= 48; i++) {
+        const ang = (2 * Math.PI * i) / 48;
+        const p = proj3d(0.76 * Math.cos(ang), 0.76 * Math.sin(ang), zm, W, H);
+        if (i === 0) ctx.moveTo(p.sx, p.sy);
+        else ctx.lineTo(p.sx, p.sy);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+
+      // Helix backbone curve
+      ctx.strokeStyle = "rgba(15,118,110,0.36)";
+      ctx.lineWidth = 1.7;
+      ctx.beginPath();
+      pts.forEach((p, i) => {
+        if (i === 0) ctx.moveTo(p.sx, p.sy);
+        else ctx.lineTo(p.sx, p.sy);
+      });
+      ctx.stroke();
+
+      // Attention-weighted arcs connecting a, b, m toward the predicted answer
+      const pA = pts[sw.a];
+      const pB = pts[fr.b];
+      const pM = pts[sw.m];
+      const pPred = pts[Math.min(fr.pred, pts.length - 1)];
+      const [wa, wb, wm] = fr.aw;
+      const blueB = "#2563EB";
+      [
+        [pA, wa, C.teal],
+        [pB, wb, blueB],
+        [pM, wm, C.amber],
+      ].forEach(([src, w, col]) => {
+        ctx.save();
+        ctx.strokeStyle = col;
+        ctx.globalAlpha = Math.min(0.85, 0.18 + w * 1.4);
+        ctx.lineWidth = 1.1 + w * 3.2;
+        ctx.beginPath();
+        const mx = (src.sx + pPred.sx) * 0.5;
+        const my = (src.sy + pPred.sy) * 0.5 - 18;
+        ctx.moveTo(src.sx, src.sy);
+        ctx.quadraticCurveTo(mx, my, pPred.sx, pPred.sy);
+        ctx.stroke();
+        ctx.restore();
+      });
+
+      // Jump arc from previous prediction to current prediction (dramatic at wrap crossing!)
+      if (prevFr && prevFr.pred !== fr.pred) {
+        const pPrev = pts[Math.min(prevFr.pred, pts.length - 1)];
+        const isWrapJump = Math.abs(fr.pred - prevFr.pred) >= Math.floor(sw.m / 2);
+        ctx.save();
+        ctx.strokeStyle = isWrapJump ? C.violet : C.teal;
+        ctx.lineWidth = isWrapJump ? 2.4 : 1.3;
+        ctx.setLineDash([4, 3]);
+        ctx.beginPath();
+        const cx = (pPrev.sx + pPred.sx) * 0.5 + (isWrapJump ? 36 : 0);
+        const cy = (pPrev.sy + pPred.sy) * 0.5;
+        ctx.moveTo(pPrev.sx, pPrev.sy);
+        ctx.quadraticCurveTo(cx, cy, pPred.sx, pPred.sy);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Draw all tokens back-to-front
+      const sorted = [...pts].sort((a, b) => a.depth - b.depth);
+      const isOk = fr.pred === fr.y;
+      sorted.forEach((p) => {
+        const isA = p.idx === sw.a;
+        const isB = p.idx === fr.b;
+        const isM = p.idx === sw.m;
+        const isPred = p.idx === fr.pred;
+        const isTrue = p.idx === fr.y;
+        const inMod = p.idx < sw.m;
+
+        // Outer halo for predicted answer: teal=no-wrap ok, violet=wrapped ok, crimson=ERROR!
+        if (isPred) {
+          ctx.beginPath();
+          ctx.arc(p.sx, p.sy, 11.5, 0, Math.PI * 2);
+          ctx.fillStyle = !isOk
+            ? "rgba(190,18,60,0.22)"
+            : fr.q
+              ? "rgba(109,40,217,0.20)"
+              : "rgba(15,118,110,0.20)";
+          ctx.fill();
+          ctx.strokeStyle = !isOk ? C.crimson : fr.q ? C.violet : C.teal;
+          ctx.lineWidth = 2.2;
+          ctx.stroke();
+        } else if (isTrue && !isOk) {
+          ctx.save();
+          ctx.setLineDash([2, 2]);
+          ctx.strokeStyle = C.teal;
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.arc(p.sx, p.sy, 9.5, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        let rad = inMod ? 3.2 : 2.2;
+        let fill = inMod ? "#A6A095" : "#D6D1C4";
+        if (isM) {
+          rad = 6.2;
+          fill = C.amber;
+        }
+        if (isA) {
+          rad = 6.4;
+          fill = C.teal;
+        }
+        if (isB) {
+          rad = 6.8;
+          fill = blueB;
+        }
+
+        ctx.fillStyle = fill;
+        ctx.beginPath();
+        ctx.arc(p.sx, p.sy, rad, 0, Math.PI * 2);
+        ctx.fill();
+        if (isA || isB || isM) {
+          ctx.strokeStyle = "#FFFFFF";
+          ctx.lineWidth = 1.6;
+          ctx.stroke();
+        }
+
+        // Crisp non-cluttered role labels
+        const tags = [];
+        if (isA) tags.push(`a=${sw.a}`);
+        if (isB) tags.push(`b=${fr.b}`);
+        if (isM) tags.push(`m=${sw.m}`);
+        if (isPred) tags.push(`ŷ=${fr.pred}`);
+        if (tags.length > 0) {
+          ctx.font = "600 10px 'JetBrains Mono', monospace";
+          ctx.fillStyle = isPred && !isOk ? C.crimson : isPred && fr.q ? C.violet : C.ink;
+          ctx.textAlign = "left";
+          ctx.fillText(tags.join(" "), p.sx + rad + 5, p.sy + 3.5);
+        } else if (p.idx % 10 === 0) {
+          ctx.font = "9px 'JetBrains Mono', monospace";
+          ctx.fillStyle = C.faint;
+          ctx.textAlign = "left";
+          ctx.fillText(String(p.idx), p.sx + 5, p.sy + 3);
+        }
+      });
+
+      // Top-left live status badge inside canvas (red ONLY on error!)
+      const badgeText = isOk
+        ? `${sw.a}+${fr.b} ≡ ${fr.y} (mod ${sw.m}) · ${fr.q ? "WRAPPED (−m) ✓" : "NO-WRAP ✓"}`
+        : `${sw.a}+${fr.b} mod ${sw.m} = ${fr.y} · ŷ=${fr.pred} ✗ ERR`;
+      ctx.font = "600 10.5px 'JetBrains Mono', monospace";
+      const bw = ctx.measureText(badgeText).width + 16;
+      ctx.fillStyle = !isOk
+        ? "rgba(255,228,230,0.94)"
+        : fr.q
+          ? "rgba(237,233,254,0.94)"
+          : "rgba(230,244,241,0.94)";
+      ctx.strokeStyle = !isOk ? C.crimson : fr.q ? C.violet : C.teal;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.roundRect(10, 10, bw, 22, 4);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = !isOk ? C.crimson : fr.q ? C.violet : C.teal;
+      ctx.textAlign = "left";
+      ctx.fillText(badgeText, 18, 24.5);
+
+      // Legend footer
+      ctx.font = "9.5px 'JetBrains Mono', monospace";
+      ctx.fillStyle = C.muted;
+      ctx.textAlign = "left";
+      ctx.fillText("Ring=ŷ: Teal=no-wrap ✓ · Violet=wrapped ✓ · Red=error ✗", 10, H - 9);
+    }
+
+    let gatePlotBox = { l: 42, r: 16, w: 360 };
+
+    function drawReadout() {
+      const sw = curSweep();
+      const md = curMode();
+      const frames = md.frames;
+      const fr = frames[stepB];
+      const W = 420,
+        H = 365;
+      const ctx = setupCanvas(canvasReadout, W, H);
+      ctx.fillStyle = C.paper;
+      ctx.fillRect(0, 0, W, H);
+
+      const padL = 42,
+        padR = 16;
+      const pw = W - padL - padR;
+      gatePlotBox = { l: padL, r: padR, w: pw };
+
+      // ---- TOP SUBPLOT: Two-bank MLP branch switch across b = 0..m-1 ----
+      const topT = 22,
+        topH = 136;
+      const intactFrames = sw.modes.intact.frames;
+      const maxG = Math.max(
+        1,
+        ...intactFrames.map((f) => Math.max(f.nw, f.wr))
+      ) * 1.12;
+      const xB = (b) => padL + (b / Math.max(1, sw.m - 1)) * pw;
+      const yG = (v) => topT + topH * (1 - v / maxG);
+
+      // Section subtitle
+      ctx.font = "600 9.5px 'JetBrains Mono', monospace";
+      ctx.fillStyle = C.muted;
+      ctx.textAlign = "left";
+      ctx.fillText("MLP BRANCH GATES (click curve to scrub b)", padL, 13);
+
+      // Horizontal gridlines
+      ctx.strokeStyle = "#EAE5DA";
+      ctx.lineWidth = 1;
+      ctx.font = "9px 'JetBrains Mono', monospace";
+      ctx.textAlign = "right";
+      [0, 0.5, 1].forEach((f) => {
+        const y = topT + topH * (1 - f);
+        ctx.beginPath();
+        ctx.moveTo(padL, y);
+        ctx.lineTo(W - padR, y);
+        ctx.stroke();
+        ctx.fillStyle = C.faint;
+        ctx.fillText(Math.round(maxG * f).toString(), padL - 5, y + 3);
+      });
+
+      // Exact wrap crossing line b = m - a
+      const crossB = sw.m - sw.a;
+      const xCross = xB(crossB);
+      ctx.save();
+      ctx.setLineDash([3, 3]);
+      ctx.strokeStyle = C.amber;
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.moveTo(xCross, topT);
+      ctx.lineTo(xCross, topT + topH);
+      ctx.stroke();
+      ctx.restore();
+      ctx.font = "600 9px 'JetBrains Mono', monospace";
+      ctx.fillStyle = C.amber;
+      ctx.textAlign = "center";
+      ctx.fillText(`a+b=${sw.m}`, xCross, topT + topH + 12);
+
+      // Plot No-Wrap (teal) and Wrap (violet) gate curves
+      [
+        ["nw", C.teal, "rgba(15,118,110,0.10)"],
+        ["wr", C.violet, "rgba(109,40,217,0.10)"],
+      ].forEach(([field, stroke, fill]) => {
+        ctx.beginPath();
+        frames.forEach((f, idx) => {
+          const x = xB(f.b),
+            y = yG(f[field]);
+          if (idx === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        });
+        ctx.strokeStyle = stroke;
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.lineTo(xB(sw.m - 1), topT + topH);
+        ctx.lineTo(xB(0), topT + topH);
+        ctx.closePath();
+        ctx.fillStyle = fill;
+        ctx.fill();
+      });
+
+      // Live playhead cursor at stepB
+      const xCur = xB(stepB);
+      ctx.strokeStyle = "rgba(26,25,24,0.35)";
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(xCur, topT);
+      ctx.lineTo(xCur, topT + topH);
+      ctx.stroke();
+      [
+        [fr.nw, C.teal],
+        [fr.wr, C.violet],
+      ].forEach(([val, col]) => {
+        ctx.fillStyle = col;
+        ctx.beginPath();
+        ctx.arc(xCur, yG(val), 4.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = "#FFFFFF";
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+      });
+
+      // Legend top-right
+      ctx.font = "9.5px 'JetBrains Mono', monospace";
+      ctx.textAlign = "right";
+      ctx.fillStyle = C.teal;
+      ctx.fillText("● No-wrap (44)", W - padR - 84, topT + 10);
+      ctx.fillStyle = C.violet;
+      ctx.fillText("● Wrap (44)", W - padR, topT + 10);
+
+      // ---- BOTTOM SUBPLOT: Live Softmax Probability Wave over y = 0..m-1 ----
+      const botT = 198,
+        botH = 132;
+      ctx.font = "600 9.5px 'JetBrains Mono', monospace";
+      ctx.fillStyle = C.muted;
+      ctx.textAlign = "left";
+      ctx.fillText(`SOFTMAX PROBABILITY WAVE p(y | ${sw.a}, ${fr.b}, ${sw.m})`, padL, botT - 8);
+
+      const isOk = fr.pred === fr.y;
+      ctx.textAlign = "right";
+      ctx.fillStyle = isOk ? (fr.q ? C.violet : C.teal) : C.crimson;
+      ctx.fillText(
+        isOk ? `✓ ŷ=${fr.pred} (${Math.round(fr.p_max * 100)}%)` : `✗ ŷ=${fr.pred} (true ${fr.y})`,
+        W - padR,
+        botT - 8
+      );
+
+      ctx.strokeStyle = "#EAE5DA";
+      ctx.lineWidth = 1;
+      ctx.font = "9px 'JetBrains Mono', monospace";
+      ctx.textAlign = "right";
+      [0, 0.5, 1].forEach((v) => {
+        const y = botT + botH * (1 - v);
+        ctx.beginPath();
+        ctx.moveTo(padL, y);
+        ctx.lineTo(W - padR, y);
+        ctx.stroke();
+        ctx.fillStyle = C.faint;
+        ctx.fillText(`${Math.round(v * 100)}%`, padL - 5, y + 3);
+      });
+
+      const barStep = pw / sw.m;
+      const barW = Math.max(4, barStep * 0.72);
+      for (let y = 0; y < sw.m; y++) {
+        const p = fr.probs[y] || 0;
+        const bx = padL + y * barStep + (barStep - barW) * 0.5;
+        const bh = p * botH;
+        const by = botT + botH - bh;
+        if (y === fr.pred) {
+          ctx.fillStyle = isOk ? (fr.q ? C.violet : C.teal) : C.crimson;
+        } else if (y === fr.y) {
+          ctx.fillStyle = "rgba(15,118,110,0.45)";
+        } else {
+          ctx.fillStyle = "#D8D2C6";
+        }
+        ctx.fillRect(bx, by, barW, bh);
+
+        // True-answer chevron below x-axis
+        const cx = bx + barW * 0.5;
+        if (y === fr.y) {
+          ctx.fillStyle = fr.q ? C.violet : C.teal;
+          ctx.beginPath();
+          ctx.moveTo(cx, botT + botH + 3);
+          ctx.lineTo(cx - 4, botT + botH + 9);
+          ctx.lineTo(cx + 4, botT + botH + 9);
+          ctx.closePath();
+          ctx.fill();
+        }
+        if (y === 0 || y === sw.m - 1 || y % 5 === 0 || y === fr.y) {
+          ctx.fillStyle = y === fr.y ? C.ink : C.faint;
+          ctx.font =
+            y === fr.y ? "600 9.5px 'JetBrains Mono', monospace" : "8.5px 'JetBrains Mono', monospace";
+          ctx.textAlign = "center";
+          ctx.fillText(String(y), cx, botT + botH + 20);
+        }
+      }
+      ctx.font = "9px 'JetBrains Mono', monospace";
+      ctx.fillStyle = C.muted;
+      ctx.textAlign = "center";
+      ctx.fillText("Answer residue y (▲ marks true (a+b) mod m)", padL + pw * 0.5, H - 4);
+    }
+
+    function updateMeta() {
+      const sw = curSweep();
+      const md = curMode();
+      const fr = md.frames[stepB];
+      bLabel.textContent = `b = ${stepB}`;
+      bSlider.value = String(stepB);
+
+      leftTitle.innerHTML = `<span>3-D Vernier Corkscrew W_E (0..35)</span><span>Unseen prime m=${sw.m}</span>`;
+      rightTitle.innerHTML = `<span>Branch Switch & Logits</span><span>${
+        modeMeta.find((x) => x[0] === modeKey)[1]
+      }</span>`;
+
+      const isOk = fr.pred === fr.y;
+      stats.innerHTML = "";
+      [
+        ["Prompt & Branch", `${sw.a}+${fr.b} mod ${sw.m} = ${fr.y}`],
+        ["Prediction", `${fr.pred} (${Math.round(fr.p_max * 100)}%) ${isOk ? "✓" : "✗"}`],
+        ["Gate Mean (NW / WR)", `${fr.nw.toFixed(1)} / ${fr.wr.toFixed(1)}`],
+        ["Sweep Acc (q0 / q1)", `${pct(md.acc_q0)} / ${pct(md.acc_q1)}`],
+      ].forEach(([lbl, val]) => {
+        stats.appendChild(
+          el("div", { class: "viz-stat" }, [
+            el("div", { class: "viz-stat-label", text: lbl }),
+            el("div", { class: "viz-stat-val", text: val }),
+          ])
+        );
+      });
+    }
+
+    function drawAll() {
+      updateMeta();
+      draw3D();
+      drawReadout();
+    }
+
+    // 3-D drag rotation
+    canvas3d.addEventListener("pointerdown", (e) => {
+      dragging = true;
+      lastX = e.clientX;
+      lastY = e.clientY;
+      canvas3d.setPointerCapture(e.pointerId);
+    });
+    canvas3d.addEventListener("pointermove", (e) => {
+      if (!dragging) return;
+      yaw += (e.clientX - lastX) * 0.011;
+      pitch = Math.max(-1.1, Math.min(1.1, pitch + (e.clientY - lastY) * 0.009));
+      lastX = e.clientX;
+      lastY = e.clientY;
+      draw3D();
+    });
+    canvas3d.addEventListener("pointerup", () => {
+      dragging = false;
+    });
+
+    // Click on gate curve to scrub b directly
+    canvasReadout.addEventListener("pointerdown", (e) => {
+      const rect = canvasReadout.getBoundingClientRect();
+      const mx = ((e.clientX - rect.left) / rect.width) * 420;
+      const sw = curSweep();
+      const frac = Math.max(0, Math.min(1, (mx - gatePlotBox.l) / gatePlotBox.w));
+      playing = false;
+      playBtn.textContent = "Play";
+      playBtn.classList.remove("is-active");
+      stepB = Math.round(frac * (sw.m - 1));
+      drawAll();
+    });
+
+    function anim(ts) {
+      if (!document.body.contains(canvas3d)) return;
+      if (!dragging) {
+        yaw += 0.0022;
+      }
+      if (playing && ts - lastTick > 460) {
+        lastTick = ts;
+        stepB = (stepB + 1) % curSweep().m;
+        drawAll();
+      } else if (!dragging) {
+        draw3D();
+      }
+      requestAnimationFrame(anim);
+    }
+
+    drawAll();
+    requestAnimationFrame(anim);
+  }
+
+  // =========================================================================
+  // 6B. CAUSAL SURGERY, MULTI-HARMONIC GEARBOX & ANALOG EXTRAPOLATION (Note 06)
+  // =========================================================================
+
+  function renderHelixSurgeryHarmonics(stage, data) {
+    let tab = "surgery";
+    let seedKey = "var_add_L1_s1";
+
+    const controls = el("div", { class: "viz-controls" });
+    const tabs = el("div", { class: "viz-tabs" });
+    const tabBtns = {};
+    [
+      ["surgery", "Causal Surgery & Gearbox"],
+      ["analog", "Analog Interpolation & OOV Tradeoff"],
+    ].forEach(([id, label]) => {
+      const b = el("button", {
+        class: `viz-tab ${id === tab ? "is-active" : ""}`,
+        text: label,
+        onClick: () => {
+          tab = id;
+          Object.entries(tabBtns).forEach(([k, btn]) => btn.classList.toggle("is-active", k === tab));
+          renderBody();
+        },
+      });
+      tabBtns[id] = b;
+      tabs.appendChild(b);
+    });
+
+    const seedPills = el("div", { class: "viz-pills" });
+    const seedBtns = {};
+    [
+      ["var_add_L1_s1", "s1 (T*=41.2)"],
+      ["var_add_L1_s3", "s3 (T*=72.0)"],
+      ["var_add_L1_s2", "s2 (T*=72.0)"],
+    ].forEach(([k, label]) => {
+      const b = el("button", {
+        class: `viz-pill ${k === seedKey ? "is-active" : ""}`,
+        text: label,
+        onClick: () => {
+          seedKey = k;
+          Object.entries(seedBtns).forEach(([sk, btn]) =>
+            btn.classList.toggle("is-active", sk === seedKey)
+          );
+          if (tab === "surgery") renderBody();
+        },
+      });
+      seedBtns[k] = b;
+      seedPills.appendChild(b);
+    });
+
+    controls.append(tabs, seedPills);
+    const body = el("div");
+    stage.innerHTML = "";
+    stage.append(controls, body);
+
+    function renderBody() {
+      body.innerHTML = "";
+      seedPills.style.display = tab === "surgery" ? "flex" : "none";
+      if (tab === "surgery") renderSurgeryTab();
+      else renderAnalogTab();
+    }
+
+    function renderSurgeryTab() {
+      const sd = data.seeds[seedKey];
+      const leftPanel = el("div", { class: "viz-panel" });
+      leftPanel.appendChild(
+        el("div", {
+          class: "viz-panel-title",
+          html: `<span>Unseen-Prime Surgery (${seedKey})</span><span>Teal=q0 · Violet=q1</span>`,
+        })
+      );
+      const surgCanvas = el("canvas", { class: "viz-canvas" });
+      leftPanel.appendChild(surgCanvas);
+
+      const rightPanel = el("div", { class: "viz-panel" });
+      rightPanel.appendChild(
+        el("div", {
+          class: "viz-panel-title",
+          html: `<span>Multi-Harmonic Gearbox @ T*=${sd.dominant_period.toFixed(1)}</span><span>W_E vs W_U & MLP</span>`,
+        })
+      );
+      const gearCanvas = el("canvas", { class: "viz-canvas" });
+      rightPanel.appendChild(gearCanvas);
+
+      body.appendChild(el("div", { class: "viz-split-even" }, [leftPanel, rightPanel]));
+
+      // Left: horizontal grouped bar chart of causal surgery (q0 vs q1 exact acc)
+      const W = 420,
+        H = 315;
+      const ctx = setupCanvas(surgCanvas, W, H);
+      ctx.fillStyle = C.paper;
+      ctx.fillRect(0, 0, W, H);
+      const pad = { l: 138, r: 22, t: 14, b: 30 };
+      const pw = W - pad.l - pad.r,
+        ph = H - pad.t - pad.b;
+
+      ctx.strokeStyle = "#EAE5DA";
+      ctx.font = "9.5px 'JetBrains Mono', monospace";
+      ctx.textAlign = "center";
+      [0, 0.25, 0.5, 0.75, 1.0].forEach((v) => {
+        const x = pad.l + v * pw;
+        ctx.beginPath();
+        ctx.moveTo(x, pad.t);
+        ctx.lineTo(x, pad.t + ph);
+        ctx.stroke();
+        ctx.fillStyle = C.faint;
+        ctx.fillText(`${Math.round(v * 100)}%`, x, H - 14);
+      });
+
+      const rows = sd.surgery;
+      const rowH = ph / rows.length;
+      const bh = Math.min(10, rowH * 0.34);
+      rows.forEach((r, i) => {
+        const cy = pad.t + (i + 0.5) * rowH;
+        // q0 bar (teal)
+        ctx.fillStyle = C.teal;
+        ctx.fillRect(pad.l, cy - bh - 1, r.exact_q0 * pw, bh);
+        // q1 bar (violet)
+        ctx.fillStyle = C.violet;
+        ctx.fillRect(pad.l, cy + 1, r.exact_q1 * pw, bh);
+
+        ctx.fillStyle = i <= 2 ? C.ink : C.muted;
+        ctx.font = i <= 2 ? "600 10px 'Inter', sans-serif" : "10px 'Inter', sans-serif";
+        ctx.textAlign = "right";
+        ctx.fillText(r.short, pad.l - 8, cy + 3.5);
+      });
+      ctx.font = "9.5px 'JetBrains Mono', monospace";
+      ctx.fillStyle = C.muted;
+      ctx.textAlign = "center";
+      ctx.fillText("Exact unseen-prime acc: No-wrap (q=0) vs Wrap (q=1)", pad.l + pw * 0.5, H - 2);
+
+      // Right: top = W_E vs W_U harmonic R² (H1..H4); bottom = attn_out -> mlp_out probe R²
+      const gctx = setupCanvas(gearCanvas, W, H);
+      gctx.fillStyle = C.paper;
+      gctx.fillRect(0, 0, W, H);
+
+      // Upper mini-plot: W_E vs W_U cumulative variance across H1..H4
+      const gpL = 44,
+        gpR = 16,
+        gpW = W - gpL - gpR;
+      const tT = 18,
+        tH = 112;
+      gctx.font = "600 9.5px 'JetBrains Mono', monospace";
+      gctx.fillStyle = C.muted;
+      gctx.textAlign = "left";
+      gctx.fillText("CUMULATIVE HELIX R²: INPUT W_E vs OUTPUT W_U", gpL, 11);
+
+      gctx.strokeStyle = "#EAE5DA";
+      gctx.font = "9px 'JetBrains Mono', monospace";
+      gctx.textAlign = "right";
+      [0, 0.5, 1.0].forEach((v) => {
+        const y = tT + tH * (1 - v);
+        gctx.beginPath();
+        gctx.moveTo(gpL, y);
+        gctx.lineTo(W - gpR, y);
+        gctx.stroke();
+        gctx.fillStyle = C.faint;
+        gctx.fillText(`${Math.round(v * 100)}%`, gpL - 5, y + 3);
+      });
+
+      const hLabels = ["H1", "H1..2", "H1..3", "H1..4"];
+      const stepG = gpW / 4;
+      for (let i = 0; i < 4; i++) {
+        const gx = gpL + i * stepG;
+        const bw = stepG * 0.30;
+        const ve = sd.harmonics_we[i];
+        const vu = sd.harmonics_wu[i];
+        gctx.fillStyle = C.teal;
+        gctx.fillRect(gx + stepG * 0.16, tT + tH * (1 - ve), bw, ve * tH);
+        gctx.fillStyle = C.violet;
+        gctx.fillRect(gx + stepG * 0.52, tT + tH * (1 - vu), bw, vu * tH);
+
+        gctx.font = "9px 'JetBrains Mono', monospace";
+        gctx.textAlign = "center";
+        gctx.fillStyle = C.teal;
+        gctx.fillText(`${Math.round(ve * 100)}%`, gx + stepG * 0.16 + bw / 2, tT + tH * (1 - ve) - 3);
+        gctx.fillStyle = C.violet;
+        gctx.fillText(`${Math.round(vu * 100)}%`, gx + stepG * 0.52 + bw / 2, tT + tH * (1 - vu) - 3);
+        gctx.fillStyle = C.muted;
+        gctx.fillText(hLabels[i], gx + stepG * 0.5, tT + tH + 12);
+      }
+
+      // Lower mini-plot: attn_out (stone) vs mlp_out (teal) linear probe R²
+      const bT = 168,
+        bH = 114;
+      gctx.font = "600 9.5px 'JetBrains Mono', monospace";
+      gctx.fillStyle = C.muted;
+      gctx.textAlign = "left";
+      gctx.fillText("LINEAR PROBE R²: ATTN_OUT (stone) → MLP_OUT (teal)", gpL, bT - 7);
+
+      gctx.strokeStyle = "#EAE5DA";
+      gctx.font = "9px 'JetBrains Mono', monospace";
+      gctx.textAlign = "right";
+      [0, 0.5, 1.0].forEach((v) => {
+        const y = bT + bH * (1 - v);
+        gctx.beginPath();
+        gctx.moveTo(gpL, y);
+        gctx.lineTo(W - gpR, y);
+        gctx.stroke();
+        gctx.fillStyle = C.faint;
+        gctx.fillText(`${Math.round(v * 100)}%`, gpL - 5, y + 3);
+      });
+
+      const prKeys = [
+        ["a_plus_b_lin", "a+b"],
+        ["a_plus_b_minus_m_lin", "a+b-m"],
+        ["wrap_bit_q", "wrap q"],
+        ["y_lin", "y lin"],
+        ["y_h1", "H1(y)"],
+        ["y_h2", "H2(y)"],
+        ["y_h3", "H3(y)"],
+      ];
+      const pStep = gpW / prKeys.length;
+      prKeys.forEach(([pk, lbl], i) => {
+        const [va, vm] = sd.stage_probes[pk];
+        const gx = gpL + i * pStep;
+        const bw = pStep * 0.34;
+        gctx.fillStyle = "#CBC5B8";
+        gctx.fillRect(gx + pStep * 0.12, bT + bH * (1 - va), bw, va * bH);
+        gctx.fillStyle = pk.startsWith("y_") ? C.violet : C.teal;
+        gctx.fillRect(gx + pStep * 0.52, bT + bH * (1 - vm), bw, vm * bH);
+        gctx.font = "8.8px 'JetBrains Mono', monospace";
+        gctx.fillStyle = C.muted;
+        gctx.textAlign = "center";
+        gctx.fillText(lbl, gx + pStep * 0.5, bT + bH + 13);
+      });
+    }
+
+    function renderAnalogTab() {
+      const leftPanel = el("div", { class: "viz-panel" });
+      leftPanel.appendChild(
+        el("div", {
+          class: "viz-panel-title",
+          html: `<span>Continuous Fractional Input (m=23 unseen, a=10)</span><span>MAE = ${data.analog_interp.mae_all} ticks</span>`,
+        })
+      );
+      const analogCanvas = el("canvas", { class: "viz-canvas" });
+      leftPanel.appendChild(analogCanvas);
+
+      const rightPanel = el("div", { class: "viz-panel" });
+      rightPanel.appendChild(
+        el("div", {
+          class: "viz-panel-title",
+          html: `<span>Zero-Shot OOV Extrapolation (m = 35..43)</span><span>Loose vs Tight Coil</span>`,
+        })
+      );
+      const oovCanvas = el("canvas", { class: "viz-canvas" });
+      rightPanel.appendChild(oovCanvas);
+
+      body.appendChild(el("div", { class: "viz-split-even" }, [leftPanel, rightPanel]));
+
+      // Left: Continuous fractional sawtooth
+      const W = 420,
+        H = 290;
+      const ctx = setupCanvas(analogCanvas, W, H);
+      ctx.fillStyle = C.paper;
+      ctx.fillRect(0, 0, W, H);
+      const pad = { l: 42, r: 16, t: 18, b: 36 };
+      const pw = W - pad.l - pad.r,
+        ph = H - pad.t - pad.b;
+      const ai = data.analog_interp;
+      const xOf = (b) => pad.l + (b / 22) * pw;
+      const yOf = (y) => pad.t + ph * (1 - y / 23);
+
+      ctx.strokeStyle = "#EAE5DA";
+      ctx.font = "9.5px 'JetBrains Mono', monospace";
+      ctx.textAlign = "right";
+      [0, 5, 10, 15, 20].forEach((v) => {
+        const y = yOf(v);
+        ctx.beginPath();
+        ctx.moveTo(pad.l, y);
+        ctx.lineTo(W - pad.r, y);
+        ctx.stroke();
+        ctx.fillStyle = C.faint;
+        ctx.fillText(String(v), pad.l - 5, y + 3);
+      });
+
+      // Vertical wrap cliff line at b = 13
+      ctx.save();
+      ctx.setLineDash([3, 3]);
+      ctx.strokeStyle = C.amber;
+      ctx.beginPath();
+      ctx.moveTo(xOf(13), pad.t);
+      ctx.lineTo(xOf(13), pad.t + ph);
+      ctx.stroke();
+      ctx.restore();
+      ctx.fillStyle = C.amber;
+      ctx.textAlign = "left";
+      ctx.fillText("wrap b=13", xOf(13) + 4, pad.t + 12);
+
+      // True continuous sawtooth (split at wrap discontinuity)
+      ctx.save();
+      ctx.setLineDash([4, 3]);
+      ctx.strokeStyle = "#8C867A";
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ai.b.forEach((bv, idx) => {
+        const x = xOf(bv),
+          y = yOf(ai.true_y[idx]);
+        if (idx === 0 || Math.abs(ai.true_y[idx] - ai.true_y[idx - 1]) > 10) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      });
+      ctx.stroke();
+      ctx.restore();
+
+      // Model real circular expectation E_circ[y]
+      ai.b.forEach((bv, idx) => {
+        const isHalf = Math.abs((bv % 1) - 0.5) < 0.05;
+        ctx.fillStyle = isHalf ? C.crimson : C.teal;
+        ctx.beginPath();
+        ctx.arc(xOf(bv), yOf(ai.pred_y[idx]), isHalf ? 3.2 : 2.1, 0, Math.PI * 2);
+        ctx.fill();
+      });
+
+      ctx.fillStyle = C.muted;
+      ctx.textAlign = "center";
+      [0, 5, 10, 15, 20].forEach((bv) => ctx.fillText(String(bv), xOf(bv), H - 17));
+      ctx.fillText("Fractional b (0.25 steps; crimson = half-integers)", pad.l + pw / 2, H - 4);
+
+      // Right: OOV extrapolation curve (s2 T*=72 vs s1 T*=41.2, ±1 accuracy)
+      const octx = setupCanvas(oovCanvas, W, H);
+      octx.fillStyle = C.paper;
+      octx.fillRect(0, 0, W, H);
+      const s1 = data.seeds.var_add_L1_s1.oov_curve;
+      const s2 = data.seeds.var_add_L1_s2.oov_curve;
+      const ms = s1.map((r) => r.m);
+      const xM = (i) => pad.l + (i / (ms.length - 1)) * pw;
+      const yA = (v) => pad.t + ph * (1 - v);
+
+      octx.strokeStyle = "#EAE5DA";
+      octx.font = "9.5px 'JetBrains Mono', monospace";
+      octx.textAlign = "right";
+      [0, 0.25, 0.5, 0.75, 1.0].forEach((v) => {
+        const y = yA(v);
+        octx.beginPath();
+        octx.moveTo(pad.l, y);
+        octx.lineTo(W - pad.r, y);
+        octx.stroke();
+        octx.fillStyle = C.faint;
+        octx.fillText(`${Math.round(v * 100)}%`, pad.l - 5, y + 3);
+      });
+
+      // Vertical boundary at m=35 (max training modulus)
+      const xTrainEdge = xM(0) + (xM(1) - xM(0)) * 0.5;
+      octx.save();
+      octx.setLineDash([3, 3]);
+      octx.strokeStyle = C.amber;
+      octx.beginPath();
+      octx.moveTo(xTrainEdge, pad.t);
+      octx.lineTo(xTrainEdge, pad.t + ph);
+      octx.stroke();
+      octx.restore();
+      octx.fillStyle = C.amber;
+      octx.textAlign = "left";
+      octx.fillText("OOV moduli →", xTrainEdge + 5, pad.t + 12);
+
+      [
+        [s2, C.teal, "s2 loose coil (T*=72): 92% ±1 @ m=36"],
+        [s1, C.crimson, "s1 tight coil (T*=41.2): wraps @ m=36"],
+      ].forEach(([arr, col]) => {
+        octx.strokeStyle = col;
+        octx.lineWidth = 2.1;
+        octx.beginPath();
+        arr.forEach((r, i) => {
+          const x = xM(i),
+            y = yA(r.pm1);
+          if (i === 0) octx.moveTo(x, y);
+          else octx.lineTo(x, y);
+        });
+        octx.stroke();
+        arr.forEach((r, i) => {
+          octx.fillStyle = col;
+          octx.beginPath();
+          octx.arc(xM(i), yA(r.pm1), 4, 0, Math.PI * 2);
+          octx.fill();
+        });
+      });
+
+      octx.font = "9.5px 'JetBrains Mono', monospace";
+      octx.textAlign = "right";
+      octx.fillStyle = C.teal;
+      octx.fillText("● s2 loose coil (T*=72)", W - pad.r, pad.t + 28);
+      octx.fillStyle = C.crimson;
+      octx.fillText("● s1 tight coil (T*=41.2)", W - pad.r, pad.t + 42);
+
+      octx.fillStyle = C.muted;
+      octx.textAlign = "center";
+      ms.forEach((m, i) => octx.fillText(String(m), xM(i), H - 17));
+      octx.fillText("Modulus m (analytical H1..3 continuation, ±1 acc)", pad.l + pw / 2, H - 4);
+    }
+
+    renderBody();
+  }
+
+  // =========================================================================
   // Registry & Bootloader
   // =========================================================================
 
@@ -2577,6 +3593,8 @@
     "lwe-phase": renderLwePhase,
     "activation-migration": renderActivationMigration,
     "circuit-autopsy": renderCircuitAutopsy,
+    "helix-circuit-player": renderHelixCircuitPlayer,
+    "helix-surgery-harmonics": renderHelixSurgeryHarmonics,
   };
 
   const dataCache = new Map();

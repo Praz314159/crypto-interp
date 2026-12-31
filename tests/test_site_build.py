@@ -57,7 +57,7 @@ def test_full_site_build_assets_and_og_integrity(tmp_path):
         out_dir=tmp_path,
         base_url="https://example.github.io/crypto-interp",
     )
-    assert res["n_notes"] == 5
+    assert res["n_notes"] == 6
     assert (tmp_path / "index.html").is_file()
     assert (tmp_path / ".nojekyll").is_file()
 
@@ -85,6 +85,13 @@ def test_full_site_build_assets_and_og_integrity(tmp_path):
         'href="https://arxiv.org/abs/2502.00873" target="_blank" rel="noopener"'
         ">Kantamneni &amp; Tegmark, 2025</a>"
     ) in lab3_html
+    lab6_html = (tmp_path / "notes" / "06-inside-the-vernier-corkscrew.html").read_text(
+        encoding="utf-8"
+    )
+    assert 'data-viz="helix-circuit-player"' in lab6_html
+    assert 'data-viz="helix-surgery-harmonics"' in lab6_html
+    assert 'href="03-vernier-corkscrew-rns.html"' in lab6_html
+    assert 'href="https://arxiv.org/abs/2502.00873" target="_blank" rel="noopener"' in lab6_html
     assert 'class="sidenote"' in lab5_html
     assert 'class="margin-toc"' in lab5_html
     assert 'data-parents="01-cyclic-clocks-and-helpers"' in index_html
